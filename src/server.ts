@@ -1,7 +1,8 @@
 import express from "express";
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from "@x402/core/http";
 import { HTTPFacilitatorClient } from "@x402/core/server";
-import { paymentMiddleware, x402ResourceServer } from "@x402/express";
+import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceServer } from "@x402/express";
+import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { HBAR_ASSET, NETWORK, tinybarsToHbarString } from "./lib/constants";
 import { loadAiConfig, loadServerConfig, loadTopicId } from "./lib/env";
@@ -15,11 +16,16 @@ import { writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
 
-function incomingPayment(req: express.Request): { amountTinybars?: bigint; transactionId?: string } {
+type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
+
+function incomingPayment(req: MovenRequest): { amountTinybars?: bigint; transactionId?: string } {
   const signature = req.header("PAYMENT-SIGNATURE") ?? req.header("Payment-Signature");
   const responseHeader = req.header("PAYMENT-RESPONSE") ?? req.header("Payment-Response");
   let amountTinybars: bigint | undefined;
-  let transactionId: string | undefined;
+  let transactionId = req.movenIncomeTx;
+  if (req.movenIncomeAmount) {
+    amountTinybars = BigInt(req.movenIncomeAmount);
+  }
 
   if (signature) {
     try {
@@ -91,26 +97,42 @@ async function main() {
     next();
   });
 
-  app.use(
-    paymentMiddleware(
-      {
-        "POST /probe": {
-          accepts: {
-            scheme: "exact",
-            network: NETWORK,
-            payTo: config.operatorId.toString(),
-            price: async () => {
-              const treasury = await getTreasuryState(hederaClient, config.operatorId);
-              return { amount: treasury.priceTinybars, asset: HBAR_ASSET };
-            },
-          },
-          description: "Moven probe of a team's x402 endpoint",
-          mimeType: "application/json",
+  const routes: RoutesConfig = {
+    "POST /probe": {
+      accepts: {
+        scheme: "exact",
+        network: NETWORK,
+        payTo: config.operatorId.toString(),
+        price: async () => {
+          const treasury = await getTreasuryState(hederaClient, config.operatorId);
+          return { amount: treasury.priceTinybars, asset: HBAR_ASSET };
         },
       },
-      resourceServer,
-    ),
-  );
+      description: "Moven probe of a team's x402 endpoint",
+      mimeType: "application/json",
+    },
+  };
+  const httpServer = new x402HTTPResourceServer(resourceServer, routes);
+  const processHTTPRequest = httpServer.processHTTPRequest.bind(httpServer);
+  httpServer.processHTTPRequest = (async (context, paywallConfig) => {
+    const result = await processHTTPRequest(context, paywallConfig);
+    if (result.type === "payment-verified") {
+      const req = (context.adapter as { req?: MovenRequest }).req;
+      if (req) {
+        const transaction = result.beforeHandlerSettlement?.result?.transaction;
+        const amount = result.paymentPayload?.accepted?.amount ?? result.paymentRequirements?.amount;
+        if (transaction) {
+          req.movenIncomeTx = transaction;
+        }
+        if (amount) {
+          req.movenIncomeAmount = amount;
+        }
+      }
+    }
+    return result;
+  }) as typeof httpServer.processHTTPRequest;
+
+  app.use(paymentMiddlewareFromHTTPServer(httpServer));
 
   app.post("/probe", async (req, res) => {
     try {
