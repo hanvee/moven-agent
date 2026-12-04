@@ -7,6 +7,7 @@ import { HBAR_ASSET, NETWORK, tinybarsToHbarString } from "./lib/constants";
 import { loadAiConfig, loadServerConfig, loadTopicId } from "./lib/env";
 import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
+import { findIncomingHbarTransfer } from "./lib/mirror";
 import { submitCertificate } from "./lib/hcs";
 import { createTestnetClient } from "./lib/hedera";
 import { recordProbe } from "./lib/ledger";
@@ -117,6 +118,12 @@ async function main() {
       const payment = incomingPayment(req);
       const treasury = await getTreasuryState(hederaClient, config.operatorId);
       const ourPriceTinybars = payment.amountTinybars ?? BigInt(treasury.priceTinybars);
+      if (!payment.transactionId) {
+        payment.transactionId = await findIncomingHbarTransfer({
+          creditAccount: config.operatorId.toString(),
+          amountTinybars: ourPriceTinybars,
+        });
+      }
 
       const target = await probeTarget({
         url: targetUrl,
