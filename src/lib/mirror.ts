@@ -37,7 +37,7 @@ export async function findIncomingHbarTransfer(options: {
   delayMs?: number;
   maxAgeSeconds?: number;
 }): Promise<string | undefined> {
-  const attempts = options.attempts ?? 8;
+  const attempts = options.attempts ?? 15;
   const delayMs = options.delayMs ?? 1000;
   const maxAgeSeconds = options.maxAgeSeconds ?? 45;
   const url = `${MIRROR_TX_URL}?account.id=${encodeURIComponent(options.creditAccount)}&transactiontype=cryptotransfer&result=success&order=desc&limit=10`;
