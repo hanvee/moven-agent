@@ -1,10 +1,14 @@
 import { config } from "dotenv";
 import { AccountId, type PrivateKey } from "@hiero-ledger/sdk";
+import { readFile } from "node:fs/promises";
 import {
+  DEFAULT_DEMO_TARGET_PORT,
   DEFAULT_FACILITATOR_URL,
   DEFAULT_PORT,
   DEFAULT_PROBE_URL,
+  TOPIC_FILE,
 } from "./constants";
+import type { AiConfig } from "./report";
 import { parsePrivateKey } from "./keys";
 
 config({ quiet: true });
@@ -80,4 +84,51 @@ export function loadProbeUrl(): string {
 
 export function loadTargetUrl(): string | undefined {
   return optional("TARGET_URL");
+}
+
+
+export function loadDemoTargetPort(): number {
+  const raw = optional("DEMO_TARGET_PORT");
+  if (!raw) {
+    return DEFAULT_DEMO_TARGET_PORT;
+  }
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error("DEMO_TARGET_PORT must be a positive integer.");
+  }
+  return port;
+}
+
+export function loadDemoPayTo(): string | undefined {
+  return optional("DEMO_PAY_TO") ?? optional("PAYER_ID");
+}
+
+export async function loadTopicId(): Promise<string> {
+  const fromEnv = optional("HCS_TOPIC_ID");
+  if (fromEnv) {
+    return fromEnv;
+  }
+  try {
+    const raw = JSON.parse(await readFile(TOPIC_FILE, "utf8")) as { topicId?: string };
+    if (raw.topicId) {
+      return raw.topicId;
+    }
+  } catch {
+    // Fall through to the error below.
+  }
+  throw new Error("Missing HCS_TOPIC_ID. Run `npm run create-topic` or set HCS_TOPIC_ID in .env.");
+}
+
+export function loadAiConfig(): AiConfig {
+  const apiKey = optional("OPENAI_API_KEY");
+  const model = optional("OPENAI_MODEL") ?? "gpt-4o-mini";
+  const requested = optional("AI_PROVIDER")?.toLowerCase();
+
+  if (requested === "rules" || requested === "none") {
+    return { provider: "rules", model };
+  }
+  if (requested === "openai") {
+    return { provider: apiKey ? "openai" : "rules", apiKey, model };
+  }
+  return apiKey ? { provider: "openai", apiKey, model } : { provider: "rules", model };
 }
