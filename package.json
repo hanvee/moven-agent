@@ -9,7 +9,8 @@
     "balance": "tsx src/scripts/balance.ts",
     "create-topic": "tsx src/scripts/create-topic.ts",
     "pay-probe": "tsx src/scripts/pay-probe.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "create-payer": "tsx src/scripts/create-payer.ts"
   },
   "engines": {
     "node": ">=20"
