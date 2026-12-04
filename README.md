@@ -2,9 +2,9 @@
 
 Moven is a paid first customer for other teams' agents on Hedera testnet.
 
-A team pays Moven 10 HBAR per probe, using x402. Later, Moven will pay the team's endpoint, write a short pass/fail report, and post a certificate to an HCS topic.
+A team pays Moven 10 HBAR per probe, using x402. Moven then pays the team's endpoint up to 2 HBAR, writes a short pass/fail report, and posts a certificate to an HCS topic.
 
-This repo was started from empty during the ETHGlobal Agentic Markets hackathon. The probe logic (calling other agents, reports, and reserve rules) is not built yet.
+This repo was started from empty during the ETHGlobal Agentic Markets hackathon.
 
 ## Setup
 
@@ -13,16 +13,36 @@ This repo was started from empty during the ETHGlobal Agentic Markets hackathon.
 3. Run `npm install`.
 4. Run `npm run balance` to check your testnet HBAR balance.
 5. Run `npm run create-topic` to create an HCS topic. The topic ID is saved to `data/topic.json` (this file is not committed).
-6. Run `npm run dev` to start the server.
-7. In another terminal, run `npm run pay-probe` to pay 10 HBAR and call `POST /probe`.
+6. Run `npm run create-payer` to create a separate payer account and fund it with 50 HBAR. This writes `PAYER_ID` and `PAYER_KEY` to `.env`. The operator cannot pay itself: the x402 facilitator would reject that payment.
+7. Run `npm run demo-target` to start a sample paid endpoint on port 3011. It charges 1 HBAR, paid to the payer account.
+8. In another terminal, run `npm run dev` to start Moven.
+9. In a third terminal, run `npm run pay-probe` to pay Moven and probe the demo target.
 
-`npm run pay-probe` uses the operator account by default. To pay from a different account, set `PAYER_ID` and `PAYER_KEY` in `.env`.
+`npm run pay-probe` sends `{ "url": "http://localhost:3011/resource" }` by default. To probe a different endpoint, set `TARGET_URL` or pass `--url`.
 
-If a topic already exists, `npm run create-topic` prints it. Use `npm run create-topic -- --force` to create a new one.
+If a payer or topic already exists, the create scripts print it. Use `--force` to create a new one.
+
+## Treasury
+
+- The probe price is 10 HBAR.
+- If the operator balance is below 50 HBAR, the price rises to 15 HBAR.
+- Moven will not pay a target that asks more than 2 HBAR, or a job with no margin (target price + estimated fees is not less than Moven's price).
+- If the next probe would leave the operator below 10 HBAR, `POST /probe` returns HTTP 503 and stays paused.
+- Balances are read from the Hedera testnet mirror node.
+
+## Reports
+
+If `OPENAI_API_KEY` is set, Moven uses that API to write the pass/fail report. Otherwise it uses a short rule-based report. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
 
 ## Payments
 
-`POST /probe` returns HTTP 402 until the caller pays 10 HBAR on Hedera testnet, then it returns JSON.
+`POST /probe` returns HTTP 402 until the caller pays the current price on Hedera testnet. The request body must include the target URL:
+
+```json
+{ "url": "http://localhost:3011/resource" }
+```
+
+After payment, the response includes the report, payment transaction links, the HCS sequence number, and HashScan links.
 
 Payments are verified and settled by the [Blocky402](https://blocky402.com/docs/networks/) testnet facilitator (`https://api.testnet.blocky402.com`). That facilitator advertises `hedera:testnet` and native HBAR (asset `0.0.0`). To use a different facilitator, set `FACILITATOR_URL` in `.env` (for example `https://x402.org/facilitator`).
 
@@ -30,16 +50,17 @@ Payments are verified and settled by the [Blocky402](https://blocky402.com/docs/
 
 New in this repo:
 
-- `src/server.ts` and the scripts under `src/scripts/`
-- small helpers under `src/lib/` for env, keys, and the Hedera client
+- `src/server.ts`, the demo target, and the scripts under `src/scripts/`
+- helpers under `src/lib/` for env, keys, treasury rules, the target probe, reports, and HCS certificates
 
 Reused libraries and services:
 
-- `@hiero-ledger/sdk` — official Hedera SDK (balance, HCS topic, keys)
+- `@hiero-ledger/sdk` — official Hedera SDK (balance, accounts, HCS, keys)
 - `@x402/core`, `@x402/express`, `@x402/fetch`, and `@x402/hedera` — official x402 libraries
 - Blocky402 testnet facilitator — verifies and settles x402 payments
+- OpenAI Chat Completions, when an API key is provided
 - `express` and `dotenv`
 
 ## AI usage
 
-AI coding assistance was used to help write this starter code. The developer reviewed the code before use.
+AI coding assistance was used to help write this starter code. The developer reviewed the code before use. An optional model call may also write the probe report, as described above.
