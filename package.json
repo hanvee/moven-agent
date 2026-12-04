@@ -10,7 +10,8 @@
     "create-topic": "tsx src/scripts/create-topic.ts",
     "pay-probe": "tsx src/scripts/pay-probe.ts",
     "typecheck": "tsc --noEmit",
-    "create-payer": "tsx src/scripts/create-payer.ts"
+    "create-payer": "tsx src/scripts/create-payer.ts",
+    "demo-target": "tsx src/scripts/demo-target.ts"
   },
   "engines": {
     "node": ">=20"
