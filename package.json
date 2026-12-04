@@ -1,0 +1,32 @@
+{
+  "name": "moven-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Moven: a paid first customer for other teams' agents on Hedera testnet",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "balance": "tsx src/scripts/balance.ts",
+    "create-topic": "tsx src/scripts/create-topic.ts",
+    "pay-probe": "tsx src/scripts/pay-probe.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@x402/core": "^2.33.0",
+    "@x402/express": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
