@@ -2,7 +2,7 @@ import { AccountId, Hbar, TransferTransaction } from "@hiero-ledger/sdk";
 import { EST_FEES_HBAR, PAYER_FUND_HBAR, RESERVE_HBAR, hbarToTinybars } from "../lib/constants";
 import { loadOperator } from "../lib/env";
 import { hashscanTransactionUrl } from "../lib/hashscan";
-import { createTestnetClient, getHbarBalance, waitForHbarBalance } from "../lib/hedera";
+import { createTestnetClient, getHbarBalance, waitForHbarBalanceChange } from "../lib/hedera";
 
 function parseAmount(argv: string[]): number {
   const args = argv.slice(2).filter((arg) => arg !== "--");
@@ -63,8 +63,8 @@ async function main() {
     }
 
     const transactionId = response.transactionId.toString();
-    const payerAfter = await waitForHbarBalance(client, payerId);
-    const operatorAfter = await waitForHbarBalance(client, operatorId);
+    const payerAfter = await waitForHbarBalanceChange(client, payerId, payerBefore);
+    const operatorAfter = await waitForHbarBalanceChange(client, operatorId, operatorBefore);
 
     console.log(`Sent ${amount} HBAR from ${operatorId.toString()} to ${payerId.toString()}`);
     console.log(`Operator balance before: ${operatorBefore.toString()}`);

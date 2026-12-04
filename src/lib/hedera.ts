@@ -33,3 +33,25 @@ export async function waitForHbarBalance(
   const message = lastError instanceof Error ? lastError.message : "The mirror node did not return a balance.";
   throw new Error(message);
 }
+
+/** Wait until the mirror node shows a different HBAR balance than `previous`. */
+export async function waitForHbarBalanceChange(
+  client: Client,
+  accountId: AccountId,
+  previous: Hbar,
+  attempts = 15,
+  delayMs = 1000,
+): Promise<Hbar> {
+  const previousTinybars = previous.toTinybars().toString();
+  let last = previous;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    last = await getHbarBalance(client, accountId);
+    if (last.toTinybars().toString() !== previousTinybars) {
+      return last;
+    }
+  }
+
+  return last;
+}
