@@ -46,7 +46,7 @@ export function loadPayer(): Payer {
   if (payerIdRaw || payerKeyRaw) {
     if (!payerIdRaw || !payerKeyRaw) {
       throw new Error(
-        "Set both PAYER_ID and PAYER_KEY, or leave both empty to use the operator account.",
+        "Set both PAYER_ID and PAYER_KEY, or run `npm run create-payer`.",
       );
     }
     return {
@@ -76,4 +76,8 @@ export function loadServerConfig() {
 
 export function loadProbeUrl(): string {
   return optional("PROBE_URL") ?? DEFAULT_PROBE_URL;
+}
+
+export function loadTargetUrl(): string | undefined {
+  return optional("TARGET_URL");
 }
