@@ -11,7 +11,8 @@
     "pay-probe": "tsx src/scripts/pay-probe.ts",
     "typecheck": "tsc --noEmit",
     "create-payer": "tsx src/scripts/create-payer.ts",
-    "demo-target": "tsx src/scripts/demo-target.ts"
+    "demo-target": "tsx src/scripts/demo-target.ts",
+    "top-up": "tsx src/scripts/top-up.ts"
   },
   "engines": {
     "node": ">=20"
