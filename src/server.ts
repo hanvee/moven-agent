@@ -103,6 +103,7 @@ async function main() {
         scheme: "exact",
         network: NETWORK,
         payTo: config.operatorId.toString(),
+        extra: { paymentFlow: "upfront" },
         price: async () => {
           const treasury = await getTreasuryState(hederaClient, config.operatorId);
           return { amount: treasury.priceTinybars, asset: HBAR_ASSET };
