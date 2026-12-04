@@ -7,7 +7,7 @@ import {
 } from "./constants";
 import { parsePrivateKey } from "./keys";
 
-config();
+config({ quiet: true });
 
 function required(name: string): string {
   const value = process.env[name]?.trim();
