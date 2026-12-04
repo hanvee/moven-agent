@@ -34,7 +34,7 @@ To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm r
 
 ## Reports
 
-If `OPENAI_API_KEY` is set, Moven uses that API to write the pass/fail report. Otherwise it uses a short rule-based report. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
+If `GEMINI_API_KEY` is set, Moven uses Google Gemini (`gemini-3.8-flash` by default) to write the pass/fail report. Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and put `GEMINI_API_KEY=...` in `.env`. You can change the model with `GEMINI_MODEL`. If the key is missing or the Gemini call fails, Moven uses a short rule-based report instead, so the probe still finishes. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
 
 ## Payments
 
@@ -60,7 +60,7 @@ Reused libraries and services:
 - `@hiero-ledger/sdk` — official Hedera SDK (balance, accounts, HCS, keys)
 - `@x402/core`, `@x402/express`, `@x402/fetch`, and `@x402/hedera` — official x402 libraries
 - Blocky402 testnet facilitator — verifies and settles x402 payments
-- OpenAI Chat Completions, when an API key is provided
+- Google Gemini (`gemini-3.8-flash`) via the generateContent API, when a key is provided
 - `express` and `dotenv`
 
 ## AI usage
