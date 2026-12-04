@@ -22,6 +22,8 @@ This repo was started from empty during the ETHGlobal Agentic Markets hackathon.
 
 If a payer or topic already exists, the create scripts print it. Use `--force` to create a new one.
 
+To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm run top-up -- 30`.
+
 ## Treasury
 
 - The probe price is 10 HBAR.
