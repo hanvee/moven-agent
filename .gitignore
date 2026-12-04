@@ -1,0 +1,15 @@
+# Secrets and local env
+.env
+.env.local
+.env.*.local
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local topic id and other runtime data
+data/*.json
+
+# Logs and OS files
+npm-debug.log*
+.DS_Store
