@@ -2,7 +2,7 @@ import { AccountCreateTransaction, AccountId, Hbar, PrivateKey } from "@hiero-le
 import { PAYER_FUND_HBAR } from "../lib/constants";
 import { upsertEnvVars } from "../lib/env-file";
 import { loadOperator, loadPayer } from "../lib/env";
-import { createTestnetClient, getHbarBalance } from "../lib/hedera";
+import { createTestnetClient, getHbarBalance, waitForHbarBalance } from "../lib/hedera";
 import { hashscanAccountUrl } from "../lib/hashscan";
 
 function existingPayerId(): string | undefined {
@@ -49,7 +49,7 @@ async function main() {
       PAYER_KEY: payerKey.toStringDer(),
     });
 
-    const payerBalance = await getHbarBalance(client, AccountId.fromString(createdId.toString()));
+    const payerBalance = await waitForHbarBalance(client, AccountId.fromString(createdId.toString()));
     const operatorAfter = await getHbarBalance(client, operatorId);
 
     console.log(`Created payer account: ${createdId.toString()}`);
