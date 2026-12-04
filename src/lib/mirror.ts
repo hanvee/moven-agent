@@ -1,7 +1,24 @@
 const MIRROR_TX_URL = "https://testnet.mirrornode.hedera.com/api/v1/transactions";
 
 type MirrorTransfer = { account?: string; amount?: number | string };
-type MirrorTransaction = { transaction_id?: string; transfers?: MirrorTransfer[] };
+type MirrorTransaction = {
+  transaction_id?: string;
+  consensus_timestamp?: string;
+  transfers?: MirrorTransfer[];
+};
+
+function isRecent(timestamp: string | undefined, maxAgeSeconds: number): boolean {
+  if (!timestamp) {
+    return false;
+  }
+  const consensusSeconds = Number(timestamp);
+  if (!Number.isFinite(consensusSeconds)) {
+    return false;
+  }
+  const age = Date.now() / 1000 - consensusSeconds;
+  return age >= 0 && age <= maxAgeSeconds;
+}
+
 
 function toConsensusId(transactionId: string): string {
   const match = transactionId.match(/^(0\.0\.\d+)-(\d+)-(\d+)$/);
@@ -18,9 +35,11 @@ export async function findIncomingHbarTransfer(options: {
   debitAccount?: string;
   attempts?: number;
   delayMs?: number;
+  maxAgeSeconds?: number;
 }): Promise<string | undefined> {
-  const attempts = options.attempts ?? 6;
-  const delayMs = options.delayMs ?? 800;
+  const attempts = options.attempts ?? 8;
+  const delayMs = options.delayMs ?? 1000;
+  const maxAgeSeconds = options.maxAgeSeconds ?? 45;
   const url = `${MIRROR_TX_URL}?account.id=${encodeURIComponent(options.creditAccount)}&transactiontype=cryptotransfer&result=success&order=desc&limit=10`;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -39,7 +58,7 @@ export async function findIncomingHbarTransfer(options: {
             (item) =>
               item.account === options.debitAccount && BigInt(item.amount ?? 0) === -options.amountTinybars,
           );
-        if (credited && debited && tx.transaction_id) {
+        if (credited && debited && tx.transaction_id && isRecent(tx.consensus_timestamp, maxAgeSeconds)) {
           return toConsensusId(tx.transaction_id);
         }
       }
