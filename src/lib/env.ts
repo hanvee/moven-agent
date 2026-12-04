@@ -8,7 +8,7 @@ import {
   DEFAULT_PROBE_URL,
   TOPIC_FILE,
 } from "./constants";
-import type { AiConfig } from "./report";
+import { DEFAULT_GEMINI_MODEL, type AiConfig } from "./report";
 import { parsePrivateKey } from "./keys";
 
 config({ quiet: true });
@@ -120,15 +120,15 @@ export async function loadTopicId(): Promise<string> {
 }
 
 export function loadAiConfig(): AiConfig {
-  const apiKey = optional("OPENAI_API_KEY");
-  const model = optional("OPENAI_MODEL") ?? "gpt-4o-mini";
+  const apiKey = optional("GEMINI_API_KEY");
+  const model = optional("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
   const requested = optional("AI_PROVIDER")?.toLowerCase();
 
   if (requested === "rules" || requested === "none") {
     return { provider: "rules", model };
   }
-  if (requested === "openai") {
-    return { provider: apiKey ? "openai" : "rules", apiKey, model };
+  if (requested === "gemini") {
+    return { provider: apiKey ? "gemini" : "rules", apiKey, model };
   }
-  return apiKey ? { provider: "openai", apiKey, model } : { provider: "rules", model };
+  return apiKey ? { provider: "gemini", apiKey, model } : { provider: "rules", model };
 }
