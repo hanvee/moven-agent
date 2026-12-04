@@ -15,7 +15,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@hiero-ledger/sdk": "^2.91.0",
+    "@hiero-ledger/sdk": "2.90.1",
     "@x402/core": "^2.33.0",
     "@x402/express": "^2.33.0",
     "@x402/fetch": "^2.33.0",
@@ -28,5 +28,8 @@
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@hiero-ledger/sdk": "2.90.1"
   }
 }
