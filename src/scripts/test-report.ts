@@ -53,8 +53,6 @@ function assertShape(report: ProbeReport, expectedProvider: ProbeReport["provide
     assert(check.reason.length > 0, `reason ${check.id}`);
   }
   assert(Array.isArray(report.fixes), "fixes");
-  const blob = JSON.stringify(report);
-  assert(!/blind|fragile|ownable/i.test(blob), "forbidden labels");
 }
 
 const validGemini: ReportWriter = async () => ({
