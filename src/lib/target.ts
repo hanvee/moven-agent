@@ -8,7 +8,7 @@ import { hashscanTransactionUrl } from "./hashscan";
 import {
   appendPaymentRecord,
   confirmOutgoingPayment,
-  findExistingOutgoingPayment,
+  intentSinceSeconds,
   isNetworkOrTimeoutError,
   newPaymentIntentId,
   recordPaymentUpdate,
@@ -193,33 +193,12 @@ export async function probeTarget(options: {
   const payTo = parsePayTo(paymentRequired);
   const debitAccount = options.operatorId.toString();
 
-  if (payTo) {
-    const existingTx = await findExistingOutgoingPayment({
-      debitAccount,
-      creditAccount: payTo,
-      amountTinybars: asked,
-    });
-    if (existingTx) {
-      return finish({
-        ...askedFields,
-        reached: true,
-        charged: true,
-        refused: false,
-        paymentStatus: "paid",
-        paidTinybars: asked.toString(),
-        paidHbar: tinybarsToHbarString(asked),
-        paymentTxId: existingTx,
-        paymentHashscan: hashscanTransactionUrl(existingTx),
-        error: "A matching outgoing payment was already found on the mirror node, so Moven did not pay again.",
-      });
-    }
-  }
-
   const intentId = newPaymentIntentId();
+  const intentCreatedAt = new Date().toISOString();
   if (payTo) {
     await appendPaymentRecord({
       id: intentId,
-      createdAt: new Date().toISOString(),
+      createdAt: intentCreatedAt,
       url,
       debitAccount,
       creditAccount: payTo,
@@ -243,6 +222,7 @@ export async function probeTarget(options: {
             debitAccount,
             creditAccount: payTo,
             amountTinybars: asked,
+            sinceSeconds: intentSinceSeconds(intentCreatedAt),
           })
         : undefined;
       if (found) {

@@ -23,39 +23,42 @@ async function main() {
   assert(!isNetworkOrTimeoutError(undefined), "undefined");
   console.log("isNetworkOrTimeoutError: ok");
 
-  const intents: PaymentIntent[] = [
-    {
-      id: "1",
-      createdAt: "2026-12-05T00:00:00.000Z",
-      url: "http://127.0.0.1:3013/resource",
-      debitAccount: "0.0.1",
-      creditAccount: "0.0.2",
-      amountTinybars: "100000000",
-      status: "unknown",
-    },
-  ];
+  const intent: PaymentIntent = {
+    id: "1",
+    createdAt: "2026-12-05T00:00:00.000Z",
+    url: "http://127.0.0.1:3013/resource",
+    debitAccount: "0.0.1",
+    creditAccount: "0.0.2",
+    amountTinybars: "100000000",
+    status: "unknown",
+  };
 
   let lookupCalls = 0;
+  let seenSince: number | undefined;
   const found = await findExistingOutgoingPayment({
     debitAccount: "0.0.1",
     creditAccount: "0.0.2",
     amountTinybars: 100_000_000n,
-    intents,
-    findTransfer: async () => {
+    intentId: "1",
+    intents: [intent],
+    findTransfer: async (options) => {
       lookupCalls += 1;
+      seenSince = options.sinceSeconds;
       return "0.0.1@123.456";
     },
   });
   assert(found === "0.0.1@123.456", `expected mirror hit, got ${found}`);
-  assert(lookupCalls === 1, "mirror should be checked once for an unknown intent");
-  console.log("existing transfer found, skip a second payment: ok");
+  assert(lookupCalls === 1, "mirror should be checked once when retrying an unknown intent");
+  assert(typeof seenSince === "number" && seenSince <= Date.parse(intent.createdAt) / 1000, "sinceSeconds bounds the retry");
+  console.log("retry of the same intent uses the mirror and skips a second payment: ok");
 
   lookupCalls = 0;
   const paidLocal = await findExistingOutgoingPayment({
     debitAccount: "0.0.1",
     creditAccount: "0.0.2",
     amountTinybars: 100_000_000n,
-    intents: [{ ...intents[0], status: "paid", transactionId: "0.0.1@111.222" }],
+    intentId: "1",
+    intents: [{ ...intent, status: "paid", transactionId: "0.0.1@111.222" }],
     findTransfer: async () => {
       lookupCalls += 1;
       throw new Error("mirror should not be called when a paid intent already has a transaction id");
@@ -70,7 +73,8 @@ async function main() {
     debitAccount: "0.0.1",
     creditAccount: "0.0.2",
     amountTinybars: 100_000_000n,
-    intents,
+    intentId: "1",
+    intents: [intent],
     findTransfer: async () => {
       lookupCalls += 1;
       return undefined;
@@ -78,7 +82,45 @@ async function main() {
   });
   assert(missing === undefined, "no transfer means a new payment may proceed");
   assert(lookupCalls === 1, "mirror should still be checked first");
-  console.log("mirror miss allows a new payment after the check: ok");
+  console.log("mirror miss allows a payment after the check: ok");
+
+  lookupCalls = 0;
+  const laterIntent: PaymentIntent = {
+    ...intent,
+    id: "2",
+    createdAt: "2026-12-05T00:10:00.000Z",
+    status: "pending",
+  };
+  const priorPaid: PaymentIntent = {
+    ...intent,
+    status: "paid",
+    transactionId: "0.0.1@111.222",
+  };
+  const notReused = await findExistingOutgoingPayment({
+    debitAccount: "0.0.1",
+    creditAccount: "0.0.2",
+    amountTinybars: 100_000_000n,
+    intentId: "2",
+    intents: [priorPaid, laterIntent],
+    findTransfer: async () => {
+      lookupCalls += 1;
+      return undefined;
+    },
+  });
+  assert(notReused === undefined, "a prior paid probe must not be reused as this intent's payment");
+  assert(lookupCalls === 1, "the new intent may still check the mirror for its own transfer");
+  const unknownIntent = await findExistingOutgoingPayment({
+    debitAccount: "0.0.1",
+    creditAccount: "0.0.2",
+    amountTinybars: 100_000_000n,
+    intentId: "missing",
+    intents: [priorPaid],
+    findTransfer: async () => {
+      throw new Error("mirror should not be queried for an unknown intent id");
+    },
+  });
+  assert(unknownIntent === undefined, "a new probe without this intent must not skip payment");
+  console.log("prior paid probe does not block a new payment: ok");
 
   const merged = await readPaymentIntents(
     [

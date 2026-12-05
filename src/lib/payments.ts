@@ -24,6 +24,7 @@ export type FindOutgoingTransfer = (options: {
   attempts?: number;
   delayMs?: number;
   maxAgeSeconds?: number;
+  sinceSeconds?: number;
 }) => Promise<string | undefined>;
 
 export function isNetworkOrTimeoutError(error: unknown): boolean {
@@ -102,6 +103,12 @@ export async function recordPaymentUpdate(
   });
 }
 
+export function intentSinceSeconds(createdAt: string, skewSeconds = 5): number {
+  const created = Date.parse(createdAt);
+  const seconds = Number.isFinite(created) ? created / 1000 : Date.now() / 1000;
+  return seconds - skewSeconds;
+}
+
 export async function confirmOutgoingPayment(options: {
   debitAccount: string;
   creditAccount: string;
@@ -110,6 +117,7 @@ export async function confirmOutgoingPayment(options: {
   attempts?: number;
   delayMs?: number;
   maxAgeSeconds?: number;
+  sinceSeconds?: number;
 }): Promise<string | undefined> {
   const find = options.findTransfer ?? findOutgoingHbarTransfer;
   return find({
@@ -119,32 +127,39 @@ export async function confirmOutgoingPayment(options: {
     attempts: options.attempts ?? 8,
     delayMs: options.delayMs ?? 500,
     maxAgeSeconds: options.maxAgeSeconds ?? 180,
+    sinceSeconds: options.sinceSeconds,
   });
 }
 
 /**
- * Look up a matching outgoing transfer before sending (or retrying) a payment.
- * Checks local pending/unknown/paid intents, then the mirror node.
+ * Look up a transfer for one payment intent before retrying it.
+ * A previous paid probe to the same agent does not count.
  */
 export async function findExistingOutgoingPayment(options: {
   debitAccount: string;
   creditAccount: string;
   amountTinybars: bigint;
+  intentId: string;
   findTransfer?: FindOutgoingTransfer;
   intents?: PaymentIntent[];
 }): Promise<string | undefined> {
   const intents = options.intents ?? (await readPaymentIntents());
-  const matches = intents.filter(
-    (row) =>
-      row.debitAccount === options.debitAccount &&
-      row.creditAccount === options.creditAccount &&
-      row.amountTinybars === options.amountTinybars.toString(),
-  );
-  const recorded = matches.find((row) => row.status === "paid" && row.transactionId)?.transactionId;
-  if (recorded) {
-    return recorded;
+  const intent = intents.find((row) => row.id === options.intentId);
+  if (!intent) {
+    return undefined;
+  }
+  if (intent.status === "paid" && intent.transactionId) {
+    return intent.transactionId;
+  }
+  if (
+    intent.debitAccount !== options.debitAccount ||
+    intent.creditAccount !== options.creditAccount ||
+    intent.amountTinybars !== options.amountTinybars.toString()
+  ) {
+    return undefined;
   }
 
+  const sinceSeconds = intentSinceSeconds(intent.createdAt);
   return confirmOutgoingPayment({
     debitAccount: options.debitAccount,
     creditAccount: options.creditAccount,
@@ -152,6 +167,7 @@ export async function findExistingOutgoingPayment(options: {
     findTransfer: options.findTransfer,
     attempts: 2,
     delayMs: 200,
-    maxAgeSeconds: 300,
+    maxAgeSeconds: Math.max(30, Date.now() / 1000 - sinceSeconds + 5),
+    sinceSeconds,
   });
 }

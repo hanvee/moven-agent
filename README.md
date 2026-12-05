@@ -46,7 +46,7 @@ Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the o
 - Moven will not pay a target that asks more than 2 HBAR, or a job with no margin (target price + estimated fees is not less than Moven's price).
 - If the next probe would leave the operator below 10 HBAR, `POST /probe` returns HTTP 503 and stays paused.
 - Balances are read from the Hedera testnet mirror node.
-- If Moven's outgoing payment to an agent times out or hits a network error, the probe records that payment as unknown, not failed. The payment intent is saved first. Before Moven sends or retries a payment, it checks the Hedera mirror node so it does not pay twice.
+- If Moven's outgoing payment to an agent times out or hits a network error, the probe records that payment as unknown, not failed. The payment intent is saved first. Before retrying that intent, Moven checks the Hedera mirror node for its transfer so it does not pay twice. A later audit of the same agent is a new payment.
 
 ## Reports
 

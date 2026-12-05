@@ -8,7 +8,11 @@ type MirrorTransaction = {
   transfers?: MirrorTransfer[];
 };
 
-function isRecent(timestamp: string | undefined, maxAgeSeconds: number): boolean {
+function isRecent(
+  timestamp: string | undefined,
+  maxAgeSeconds: number,
+  sinceSeconds?: number,
+): boolean {
   if (!timestamp) {
     return false;
   }
@@ -17,7 +21,13 @@ function isRecent(timestamp: string | undefined, maxAgeSeconds: number): boolean
     return false;
   }
   const age = Date.now() / 1000 - consensusSeconds;
-  return age >= 0 && age <= maxAgeSeconds;
+  if (age < 0 || age > maxAgeSeconds) {
+    return false;
+  }
+  if (sinceSeconds !== undefined && consensusSeconds < sinceSeconds) {
+    return false;
+  }
+  return true;
 }
 
 
@@ -37,6 +47,7 @@ export async function findIncomingHbarTransfer(options: {
   attempts?: number;
   delayMs?: number;
   maxAgeSeconds?: number;
+  sinceSeconds?: number;
 }): Promise<string | undefined> {
   const attempts = options.attempts ?? 15;
   const delayMs = options.delayMs ?? 1000;
@@ -59,7 +70,7 @@ export async function findIncomingHbarTransfer(options: {
             (item) =>
               item.account === options.debitAccount && BigInt(item.amount ?? 0) === -options.amountTinybars,
           );
-        if (credited && debited && tx.transaction_id && isRecent(tx.consensus_timestamp, maxAgeSeconds)) {
+        if (credited && debited && tx.transaction_id && isRecent(tx.consensus_timestamp, maxAgeSeconds, options.sinceSeconds)) {
           return toConsensusId(tx.transaction_id);
         }
       }
@@ -111,6 +122,7 @@ export async function findOutgoingHbarTransfer(options: {
   attempts?: number;
   delayMs?: number;
   maxAgeSeconds?: number;
+  sinceSeconds?: number;
 }): Promise<string | undefined> {
   return findIncomingHbarTransfer({
     creditAccount: options.creditAccount,
@@ -119,5 +131,6 @@ export async function findOutgoingHbarTransfer(options: {
     attempts: options.attempts,
     delayMs: options.delayMs,
     maxAgeSeconds: options.maxAgeSeconds,
+    sinceSeconds: options.sinceSeconds,
   });
 }
