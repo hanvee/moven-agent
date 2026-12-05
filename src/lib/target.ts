@@ -15,6 +15,9 @@ import {
 } from "./payments";
 import { hasMargin } from "./treasury";
 
+const TARGET_REQUEST_TIMEOUT_MS = 20_000;
+const TARGET_PAID_REQUEST_TIMEOUT_MS = 30_000;
+
 export type PaymentStatus = "none" | "paid" | "unknown";
 
 export type TargetProbeResult = {
@@ -63,7 +66,10 @@ function parseAskedAmount(paymentRequired: unknown): bigint | undefined {
   }
   const accepts = (paymentRequired as { accepts?: Array<{ amount?: string }> }).accepts;
   const amount = accepts?.[0]?.amount;
-  return amount ? BigInt(amount) : undefined;
+  if (!amount || !/^\d+$/.test(String(amount))) {
+    return undefined;
+  }
+  return BigInt(amount);
 }
 
 export function assertHttpUrl(raw: string): string {
@@ -120,6 +126,7 @@ export async function probeTarget(options: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: "moven" }),
+      signal: AbortSignal.timeout(TARGET_REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "The target endpoint could not be reached.";
@@ -214,6 +221,7 @@ export async function probeTarget(options: {
       method: "POST",
       headers: { "Content-Type": "application/json", ...paymentHeaders },
       body: JSON.stringify({ source: "moven" }),
+      signal: AbortSignal.timeout(TARGET_PAID_REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     if (isNetworkOrTimeoutError(error)) {
@@ -321,7 +329,12 @@ export async function probeTarget(options: {
 }
 
 async function readBody(response: Response): Promise<unknown> {
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return undefined;
+  }
   if (!text) {
     return undefined;
   }

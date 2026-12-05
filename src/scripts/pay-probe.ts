@@ -105,6 +105,9 @@ function printProbeSummary(data: unknown, settlementTx?: string): void {
     (typeof hcs?.hashscanTransaction === "string" && hcs.hashscanTransaction) ||
     undefined;
   console.log(`Certificate: ${certLink ?? "not available"}`);
+  if (typeof hcs?.error === "string") {
+    console.log(`  ${hcs.error}`);
+  }
   if (hcs?.topicId && hcs?.sequence) {
     console.log(`  Topic ${hcs.topicId}, sequence ${hcs.sequence}`);
   }

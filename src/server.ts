@@ -6,16 +6,16 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceServer } from "@x402/express";
 import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
-import { HBAR_ASSET, NETWORK, tinybarsToHbarString } from "./lib/constants";
+import { HBAR_ASSET, NETWORK, PROBE_PRICE_TINYBARS, tinybarsToHbarString } from "./lib/constants";
 import { loadAiConfig, loadAiCostHbar, loadServerConfig, loadTopicId } from "./lib/env";
 import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
 import { findIncomingHbarTransfer } from "./lib/mirror";
-import { submitCertificate } from "./lib/hcs";
+import { certificateFailed, submitCertificateSafe } from "./lib/hcs";
 import { createTestnetClient } from "./lib/hedera";
 import { recordProbe } from "./lib/ledger";
 import { reportProviderOrder, writeProbeReport } from "./lib/report";
-import { assertHttpUrl, probeTarget } from "./lib/target";
+import { assertHttpUrl, probeTarget, type TargetProbeResult } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
 import { buildProbePnl } from "./lib/pnl";
@@ -109,6 +109,13 @@ async function main() {
       next();
       return;
     }
+    try {
+      assertHttpUrl(String(req.body?.url ?? ""));
+    } catch (error) {
+      // Reject a bad url before any payment is taken.
+      res.status(400).json({ error: error instanceof Error ? error.message : "The target url is not valid." });
+      return;
+    }
     const treasury = await getTreasuryState(hederaClient, config.operatorId);
     if (treasury.paused) {
       res.status(503).json({
@@ -164,8 +171,14 @@ async function main() {
     try {
       const targetUrl = assertHttpUrl(String(req.body?.url ?? ""));
       const payment = incomingPayment(req);
-      const treasury = await getTreasuryState(hederaClient, config.operatorId);
-      const ourPriceTinybars = payment.amountTinybars ?? BigInt(treasury.priceTinybars);
+      let ourPriceTinybars = payment.amountTinybars;
+      if (ourPriceTinybars === undefined) {
+        try {
+          ourPriceTinybars = BigInt((await getTreasuryState(hederaClient, config.operatorId)).priceTinybars);
+        } catch {
+          ourPriceTinybars = BigInt(PROBE_PRICE_TINYBARS);
+        }
+      }
       if (!payment.transactionId) {
         payment.transactionId = await findIncomingHbarTransfer({
           creditAccount: config.operatorId.toString(),
@@ -173,15 +186,34 @@ async function main() {
         });
       }
 
-      const target = await probeTarget({
-        url: targetUrl,
-        operatorId: config.operatorId,
-        operatorKey: config.operatorKey,
-        ourPriceTinybars,
-      });
+      // The caller has already paid, so a probe error must still end in a report and certificate.
+      let target: TargetProbeResult;
+      try {
+        target = await probeTarget({
+          url: targetUrl,
+          operatorId: config.operatorId,
+          operatorKey: config.operatorKey,
+          ourPriceTinybars,
+        });
+      } catch (error) {
+        console.warn(`Probe failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        target = {
+          url: targetUrl,
+          reached: false,
+          charged: false,
+          refused: false,
+          latencyMs: 0,
+          error: "The probe could not finish.",
+        };
+      }
       const report = await writeProbeReport(target, ai);
       const payoutTinybars = target.paidTinybars ? BigInt(target.paidTinybars) : null;
-      const ledger = await recordProbe(ourPriceTinybars, payoutTinybars ?? 0n);
+      let ledger: Awaited<ReturnType<typeof recordProbe>> | undefined;
+      try {
+        ledger = await recordProbe(ourPriceTinybars, payoutTinybars ?? 0n);
+      } catch (error) {
+        console.warn(`Ledger file not updated: ${error instanceof Error ? error.message : "unknown error"}`);
+      }
       const pnl = buildProbePnl({
         feeInTinybars: ourPriceTinybars,
         payoutTinybars,
@@ -217,16 +249,26 @@ async function main() {
           payoutStatus: target.paymentStatus ?? (target.paidTinybars ? "paid" : "none"),
         },
         pnl,
-        running: {
-          incomeHbar: ledger.incomeHbar,
-          costsHbar: ledger.costsHbar,
-          profitHbar: ledger.profitHbar,
-          probes: ledger.probes,
-        },
+        running: ledger
+          ? {
+              incomeHbar: ledger.incomeHbar,
+              costsHbar: ledger.costsHbar,
+              profitHbar: ledger.profitHbar,
+              probes: ledger.probes,
+            }
+          : undefined,
       };
 
-      const hcs = await submitCertificate(hederaClient, topicId, certificate);
-      const after = await getTreasuryState(hederaClient, config.operatorId);
+      const hcs = await submitCertificateSafe(hederaClient, topicId, certificate);
+      if (certificateFailed(hcs)) {
+        console.warn(`Certificate not posted: ${hcs.error}`);
+      }
+      let after: Awaited<ReturnType<typeof getTreasuryState>> | undefined;
+      try {
+        after = await getTreasuryState(hederaClient, config.operatorId);
+      } catch {
+        // The balance is a nice-to-have in the response.
+      }
 
       res.json({
         ok: report.result === "pass",
@@ -243,11 +285,13 @@ async function main() {
         pnl,
         running: certificate.running,
         hcs,
-        treasury: {
-          balanceHbar: after.balanceHbar,
-          priceHbar: after.priceHbar,
-          paused: after.paused,
-        },
+        treasury: after
+          ? {
+              balanceHbar: after.balanceHbar,
+              priceHbar: after.priceHbar,
+              paused: after.paused,
+            }
+          : undefined,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "The probe failed.";

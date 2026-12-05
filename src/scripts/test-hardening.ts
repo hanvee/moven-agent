@@ -1,4 +1,10 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Client } from "@hiero-ledger/sdk";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
+import { certificateFailed, submitCertificateSafe, type CertificateSubmitResult } from "../lib/hcs";
+import { assertHttpUrl } from "../lib/target";
 import { listTopicMessages } from "../lib/mirror";
 import { getJsonWithRetry, withRetry } from "../lib/retry";
 
@@ -104,7 +110,57 @@ async function testMirrorPagination() {
   console.log("mirror pagination with relative next links: ok");
 }
 
+async function testSafeSubmit() {
+  const dir = await mkdtemp(join(tmpdir(), "moven-"));
+  const file = join(dir, "pending.jsonl");
+  const client = {} as Client;
+  const certificate = { type: "moven-probe-certificate", result: "pass" };
+
+  const failed = await submitCertificateSafe(client, "0.0.1", certificate, {
+    submit: async () => {
+      throw new Error("BUSY");
+    },
+    file,
+  });
+  assert(certificateFailed(failed), "a failed submit returns an error outcome instead of throwing");
+  const saved = (await readFile(file, "utf8")).trim().split("\n");
+  assert(saved.length === 1 && JSON.parse(saved[0]).certificate.result === "pass", "failed certificate is saved locally");
+
+  let submits = 0;
+  const ok: CertificateSubmitResult = {
+    topicId: "0.0.1",
+    sequence: "5",
+    transactionId: "0.0.2@1.2",
+    hashscanTopic: "t",
+    hashscanTransaction: "x",
+    hashscanMessage: "m",
+  };
+  const posted = await submitCertificateSafe(client, "0.0.1", certificate, {
+    submit: async () => {
+      submits += 1;
+      return ok;
+    },
+    file,
+  });
+  assert(!certificateFailed(posted) && posted.sequence === "5", "success passes through");
+  assert(submits === 1, "a certificate is submitted once, never retried here");
+  console.log("certificate submit never throws, saves a copy, and never double posts: ok");
+
+  let rejected = 0;
+  for (const bad of ["", "ftp://x", "not a url", "http://user:pw@host/"]) {
+    try {
+      assertHttpUrl(bad);
+    } catch {
+      rejected += 1;
+    }
+  }
+  assert(rejected === 4, "bad probe urls are rejected");
+  assert(assertHttpUrl("http://127.0.0.1:3013/resource").startsWith("http://127.0.0.1:3013/"), "good url accepted");
+  console.log("probe url validation (used before payment): ok");
+}
+
 async function main() {
+  await testSafeSubmit();
   await testRetry();
   await testFacilitator();
   await testMirrorPagination();
