@@ -2,9 +2,13 @@ import { tinybarsToHbarString } from "./constants";
 import type { TargetProbeResult } from "./target";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_TIMEOUT_MS = 45_000;
-const GEMINI_ATTEMPTS = 2;
-const GEMINI_RETRY_MS = 1_000;
+// Official Groq JSON Object Mode example, a current production chat model on the free developer tier.
+export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const GEMINI_TIMEOUT_MS = 12_000;
+const GEMINI_ATTEMPTS = 1;
+const GROQ_TIMEOUT_MS = 15_000;
+const GROQ_ATTEMPTS = 2;
+const PROVIDER_RETRY_MS = 500;
 
 export const QUALITY_CHECK_IDS = ["correctness", "completeness", "speed", "value"] as const;
 export type QualityCheckId = (typeof QUALITY_CHECK_IDS)[number];
@@ -15,19 +19,33 @@ export type QualityCheck = {
   reason: string;
 };
 
+export type ReportProvider = "groq" | "gemini" | "rules";
+
 export type ProbeReport = {
   result: "pass" | "fail";
   summary: string;
-  provider: "gemini" | "rules";
+  provider: ReportProvider;
+  model?: string;
   trustScore: number;
   checks: QualityCheck[];
   fixes: string[];
 };
 
 export type AiConfig = {
-  provider: "gemini" | "rules";
-  apiKey?: string;
-  model: string;
+  provider: ReportProvider;
+  groqApiKey?: string;
+  geminiApiKey?: string;
+  groqModel: string;
+  geminiModel: string;
+};
+
+export type ReportWriter = (
+  target: TargetProbeResult,
+  ai: AiConfig,
+) => Promise<ProbeReport | undefined>;
+
+export type WriteProbeReportOptions = {
+  writers?: Partial<Record<"groq" | "gemini", ReportWriter>>;
 };
 
 const CHECK_LABEL: Record<QualityCheckId, string> = {
@@ -288,7 +306,7 @@ function parseFixes(raw: unknown): string[] | undefined {
     .slice(0, 6);
 }
 
-function parseQualityReport(content: string, latencyMs: number): Omit<ProbeReport, "provider"> | undefined {
+function parseQualityReport(content: string, latencyMs: number): Omit<ProbeReport, "provider" | "model"> | undefined {
   let raw = content.trim();
   if (raw.startsWith("```")) {
     raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -345,7 +363,40 @@ const REPORT_SCHEMA = {
   required: ["result", "summary", "trustScore", "checks", "fixes"],
 };
 
-function isRetryableGeminiFailure(status: number | undefined, error: unknown): boolean {
+function probePayload(target: TargetProbeResult): string {
+  return JSON.stringify({
+    url: target.url,
+    reached: target.reached,
+    refused: target.refused,
+    refuseReason: target.refuseReason,
+    status: target.status,
+    latencyMs: target.latencyMs,
+    askedHbar: target.askedHbar,
+    paidHbar: target.paidHbar,
+    paymentStatus: target.paymentStatus ?? (target.paidTinybars ? "paid" : "none"),
+    error: target.error,
+    bodyPreview:
+      target.body === undefined
+        ? undefined
+        : typeof target.body === "string"
+          ? target.body.slice(0, 500)
+          : JSON.stringify(target.body).slice(0, 500),
+  });
+}
+
+const REPORT_INSTRUCTIONS = [
+  "You write a structured quality report for an x402 agent probe.",
+  "Reply with JSON only, matching the schema.",
+  "Score four checks from 0 to 10: correctness, completeness, speed, and value.",
+  "Each check needs a short reason.",
+  "Give one overall trustScore from 0 to 10 derived from those four checks.",
+  "Give a short list of concrete fixes the agent should make.",
+  "Keep result as pass or fail for compatibility.",
+  "For the speed check, you MUST use the measured latencyMs from the probe. Do not invent a latency.",
+  "Do not invent payment amounts. Do not use labels other than the four check ids.",
+].join(" ");
+
+function isRetryableProviderFailure(status: number | undefined, error: unknown): boolean {
   if (status === 429 || status === 500 || status === 503) {
     return true;
   }
@@ -360,64 +411,46 @@ async function delay(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function geminiReport(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
-  if (!ai.apiKey) {
+function groqText(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") {
+    return undefined;
+  }
+  const choices = (data as { choices?: Array<{ message?: { content?: unknown } }> }).choices;
+  const content = choices?.[0]?.message?.content;
+  if (typeof content === "string" && content.trim().length > 0) {
+    return content.trim();
+  }
+  return undefined;
+}
+
+export function reportProviderOrder(ai: AiConfig): Array<"groq" | "gemini"> {
+  if (ai.provider === "rules") {
+    return [];
+  }
+  const groq = ai.groqApiKey ? (["groq"] as const) : [];
+  const gemini = ai.geminiApiKey ? (["gemini"] as const) : [];
+  if (ai.provider === "gemini") {
+    return [...gemini, ...groq];
+  }
+  return [...groq, ...gemini];
+}
+
+async function geminiReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
+  if (!ai.geminiApiKey) {
     return undefined;
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ai.model)}:generateContent`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ai.geminiModel)}:generateContent`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
-      "x-goog-api-key": ai.apiKey,
+      "x-goog-api-key": ai.geminiApiKey,
       "Content-Type": "application/json",
     },
     signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
     body: JSON.stringify({
-      systemInstruction: {
-        parts: [
-          {
-            text: [
-              "You write a structured quality report for an x402 agent probe.",
-              "Reply with JSON only, matching the schema.",
-              "Score four checks from 0 to 10: correctness, completeness, speed, and value.",
-              "Each check needs a short reason.",
-              "Give one overall trustScore from 0 to 10 derived from those four checks.",
-              "Give a short list of concrete fixes the agent should make.",
-              "Keep result as pass or fail for compatibility.",
-              "For the speed check, you MUST use the measured latencyMs from the probe. Do not invent a latency.",
-              "Do not invent payment amounts. Do not use labels other than the four check ids.",
-            ].join(" "),
-          },
-        ],
-      },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: JSON.stringify({
-                url: target.url,
-                reached: target.reached,
-                refused: target.refused,
-                refuseReason: target.refuseReason,
-                status: target.status,
-                latencyMs: target.latencyMs,
-                askedHbar: target.askedHbar,
-                paidHbar: target.paidHbar,
-                paymentStatus: target.paymentStatus ?? (target.paidTinybars ? "paid" : "none"),
-                error: target.error,
-                bodyPreview:
-                  target.body === undefined
-                    ? undefined
-                    : typeof target.body === "string"
-                      ? target.body.slice(0, 500)
-                      : JSON.stringify(target.body).slice(0, 500),
-              }),
-            },
-          ],
-        },
-      ],
+      systemInstruction: { parts: [{ text: REPORT_INSTRUCTIONS }] },
+      contents: [{ role: "user", parts: [{ text: probePayload(target) }] }],
       generationConfig: {
         temperature: 0,
         responseMimeType: "application/json",
@@ -427,50 +460,120 @@ async function geminiReport(target: TargetProbeResult, ai: AiConfig): Promise<Pr
   });
 
   if (!response.ok) {
-    console.warn(`Gemini report failed (HTTP ${response.status}); using a rule-based report.`);
-    return undefined;
+    const error = new Error(`HTTP ${response.status}`);
+    (error as Error & { status?: number }).status = response.status;
+    throw error;
   }
 
   const parsed = parseQualityReport(geminiText(await response.json()) ?? "", target.latencyMs);
   if (!parsed) {
-    console.warn("Gemini report was invalid; using a rule-based report.");
+    return undefined;
+  }
+  return { ...parsed, provider: "gemini", model: ai.geminiModel };
+}
+
+async function groqReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
+  if (!ai.groqApiKey) {
     return undefined;
   }
 
-  return { ...parsed, provider: "gemini" };
-}
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${ai.groqApiKey}`,
+      "Content-Type": "application/json",
+    },
+    signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+    body: JSON.stringify({
+      model: ai.groqModel,
+      temperature: 0,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: REPORT_INSTRUCTIONS },
+        { role: "user", content: probePayload(target) },
+      ],
+    }),
+  });
 
-export async function writeProbeReport(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport> {
-  const fallback = ruleBasedReport(target);
-  if (ai.provider !== "gemini" || !ai.apiKey) {
-    return fallback;
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status}`);
+    (error as Error & { status?: number }).status = response.status;
+    throw error;
   }
 
+  const parsed = parseQualityReport(groqText(await response.json()) ?? "", target.latencyMs);
+  if (!parsed) {
+    return undefined;
+  }
+  return { ...parsed, provider: "groq", model: ai.groqModel };
+}
+
+async function runProvider(
+  label: "groq" | "gemini",
+  write: () => Promise<ProbeReport | undefined>,
+  attempts: number,
+): Promise<ProbeReport | undefined> {
   let lastError: unknown;
-  for (let attempt = 1; attempt <= GEMINI_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const report = await geminiReport(target, ai);
+      const report = await write();
+      if (report) {
+        return report;
+      }
+      console.warn(`${label} report was invalid; trying the next provider.`);
+      return undefined;
+    } catch (error) {
+      lastError = error;
+      const status =
+        error && typeof error === "object" && "status" in error
+          ? Number((error as { status?: number }).status)
+          : undefined;
+      if (attempt < attempts && isRetryableProviderFailure(status, error)) {
+        console.warn(
+          `${label} report failed (${error instanceof Error ? error.message : "error"}); retrying.`,
+        );
+        await delay(PROVIDER_RETRY_MS);
+        continue;
+      }
+      const detail = error instanceof Error ? error.message : "error";
+      console.warn(`${label} report failed (${detail}); trying the next provider.`);
+      return undefined;
+    }
+  }
+  if (lastError) {
+    const detail = lastError instanceof Error ? lastError.message : "error";
+    console.warn(`${label} report failed (${detail}); trying the next provider.`);
+  }
+  return undefined;
+}
+
+export async function writeProbeReport(
+  target: TargetProbeResult,
+  ai: AiConfig,
+  options?: WriteProbeReportOptions,
+): Promise<ProbeReport> {
+  const fallback = ruleBasedReport(target);
+  const writers = {
+    groq: () =>
+      options?.writers?.groq
+        ? options.writers.groq(target, ai)
+        : runProvider("groq", () => groqReportOnce(target, ai), GROQ_ATTEMPTS),
+    gemini: () =>
+      options?.writers?.gemini
+        ? options.writers.gemini(target, ai)
+        : runProvider("gemini", () => geminiReportOnce(target, ai), GEMINI_ATTEMPTS),
+  };
+
+  for (const name of reportProviderOrder(ai)) {
+    try {
+      const report = await writers[name]();
       if (report) {
         return report;
       }
     } catch (error) {
-      lastError = error;
-      if (attempt < GEMINI_ATTEMPTS && isRetryableGeminiFailure(undefined, error)) {
-        console.warn(`Gemini report failed (${error instanceof Error ? error.name : "error"}); retrying.`);
-        await delay(GEMINI_RETRY_MS);
-        continue;
-      }
-      const name = error instanceof Error ? error.name : "error";
-      console.warn(`Gemini report failed (${name}); using a rule-based report.`);
-      return fallback;
+      const detail = error instanceof Error ? error.message : "error";
+      console.warn(`${name} report failed (${detail}); trying the next provider.`);
     }
-    if (attempt < GEMINI_ATTEMPTS) {
-      await delay(GEMINI_RETRY_MS);
-    }
-  }
-  if (lastError) {
-    const name = lastError instanceof Error ? lastError.name : "error";
-    console.warn(`Gemini report failed (${name}); using a rule-based report.`);
   }
   return fallback;
 }

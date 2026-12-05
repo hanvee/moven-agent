@@ -14,7 +14,7 @@ import { findIncomingHbarTransfer } from "./lib/mirror";
 import { submitCertificate } from "./lib/hcs";
 import { createTestnetClient } from "./lib/hedera";
 import { recordProbe } from "./lib/ledger";
-import { writeProbeReport } from "./lib/report";
+import { reportProviderOrder, writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
@@ -197,6 +197,7 @@ async function main() {
         report: report.summary,
         summary: report.summary,
         provider: report.provider,
+        model: report.model,
         trustScore: report.trustScore,
         checks: report.checks,
         fixes: report.fixes,
@@ -233,6 +234,7 @@ async function main() {
         report: report.summary,
         summary: report.summary,
         provider: report.provider,
+        model: report.model,
         trustScore: report.trustScore,
         checks: report.checks,
         fixes: report.fixes,
@@ -263,7 +265,8 @@ async function main() {
     }
     console.log(`Pay to: ${config.operatorId.toString()}`);
     console.log(`HCS topic: ${topicId}`);
-    console.log(`Reports: ${ai.provider}`);
+    const order = reportProviderOrder(ai);
+    console.log(`Reports: ${order.length > 0 ? `${order.join(", then ")}, then rules` : "rules"}`);
   });
 }
 

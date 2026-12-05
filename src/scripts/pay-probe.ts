@@ -44,7 +44,12 @@ function printProbeSummary(data: unknown, settlementTx?: string): void {
   const hcs = asRecord(rec.hcs);
   const checks = Array.isArray(rec.checks) ? rec.checks : [];
   const fixes = Array.isArray(rec.fixes) ? rec.fixes : [];
-  const provider = rec.provider === "rules" ? "rule-based" : String(rec.provider ?? "unknown");
+  const provider =
+    rec.provider === "rules"
+      ? "rule-based"
+      : rec.model
+        ? `${rec.provider ?? "unknown"}, ${rec.model}`
+        : String(rec.provider ?? "unknown");
 
   console.log("");
   console.log("Moven probe summary");
