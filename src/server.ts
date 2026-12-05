@@ -7,7 +7,7 @@ import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceSe
 import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { HBAR_ASSET, NETWORK, tinybarsToHbarString } from "./lib/constants";
-import { loadAiConfig, loadServerConfig, loadTopicId } from "./lib/env";
+import { loadAiConfig, loadAiCostHbar, loadServerConfig, loadTopicId } from "./lib/env";
 import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
 import { findIncomingHbarTransfer } from "./lib/mirror";
@@ -18,6 +18,7 @@ import { writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
+import { buildProbePnl } from "./lib/pnl";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
 
@@ -60,6 +61,7 @@ async function main() {
   const config = loadServerConfig();
   const topicId = await loadTopicId();
   const ai = loadAiConfig();
+  const aiCostHbar = loadAiCostHbar();
   const feePayer = await assertFacilitatorSupportsHedera(config.facilitatorUrl);
   const hederaClient = createTestnetClient(config.operatorId, config.operatorKey);
 
@@ -178,8 +180,13 @@ async function main() {
         ourPriceTinybars,
       });
       const report = await writeProbeReport(target, ai);
-      const costsTinybars = BigInt(target.paidTinybars ?? "0");
-      const ledger = await recordProbe(ourPriceTinybars, costsTinybars);
+      const payoutTinybars = target.paidTinybars ? BigInt(target.paidTinybars) : null;
+      const ledger = await recordProbe(ourPriceTinybars, payoutTinybars ?? 0n);
+      const pnl = buildProbePnl({
+        feeInTinybars: ourPriceTinybars,
+        payoutTinybars,
+        aiCostHbar,
+      });
 
       const certificate = {
         type: "moven-probe-certificate",
@@ -188,7 +195,11 @@ async function main() {
         target: targetUrl,
         result: report.result,
         report: report.summary,
+        summary: report.summary,
         provider: report.provider,
+        trustScore: report.trustScore,
+        checks: report.checks,
+        fixes: report.fixes,
         payments: {
           income: {
             amountHbar: tinybarsToHbarString(ourPriceTinybars),
@@ -202,7 +213,9 @@ async function main() {
                 hashscan: target.paymentHashscan,
               }
             : null,
+          payoutStatus: target.paymentStatus ?? (target.paidTinybars ? "paid" : "none"),
         },
+        pnl,
         running: {
           incomeHbar: ledger.incomeHbar,
           costsHbar: ledger.costsHbar,
@@ -218,9 +231,14 @@ async function main() {
         ok: report.result === "pass",
         result: report.result,
         report: report.summary,
+        summary: report.summary,
         provider: report.provider,
+        trustScore: report.trustScore,
+        checks: report.checks,
+        fixes: report.fixes,
         target,
         payments: certificate.payments,
+        pnl,
         running: certificate.running,
         hcs,
         treasury: {

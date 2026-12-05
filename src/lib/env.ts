@@ -119,7 +119,20 @@ export async function loadTopicId(): Promise<string> {
   throw new Error("Missing HCS_TOPIC_ID. Run `npm run create-topic` or set HCS_TOPIC_ID in .env.");
 }
 
+export function loadAiCostHbar(): number {
+  const raw = optional("AI_COST_HBAR");
+  if (!raw) {
+    return 0;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error("AI_COST_HBAR must be a number that is 0 or greater.");
+  }
+  return value;
+}
+
 export function loadAiConfig(): AiConfig {
+
   const apiKey = optional("GEMINI_API_KEY");
   const model = optional("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
   const requested = optional("AI_PROVIDER")?.toLowerCase();

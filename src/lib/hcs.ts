@@ -1,12 +1,14 @@
 import { TopicId, TopicMessageSubmitTransaction, type Client } from "@hiero-ledger/sdk";
-import { hashscanTopicUrl, hashscanTransactionUrl } from "./hashscan";
+import { hashscanTopicUrl, hashscanTransactionByTimestampUrl, hashscanTransactionUrl } from "./hashscan";
 
 export type CertificateSubmitResult = {
   topicId: string;
   sequence: string;
   transactionId: string;
+  consensusTimestamp?: string;
   hashscanTopic: string;
   hashscanTransaction: string;
+  hashscanMessage: string;
 };
 
 export async function submitCertificate(
@@ -25,11 +27,23 @@ export async function submitCertificate(
   }
 
   const transactionId = response.transactionId.toString();
+  let consensusTimestamp: string | undefined;
+  try {
+    const record = await response.getRecord(client);
+    consensusTimestamp = record.consensusTimestamp?.toString() || undefined;
+  } catch {
+    // The transaction link still works if the record is delayed.
+  }
+  const hashscanMessage = consensusTimestamp
+    ? hashscanTransactionByTimestampUrl(consensusTimestamp)
+    : hashscanTransactionUrl(transactionId);
   return {
     topicId,
     sequence,
     transactionId,
+    consensusTimestamp,
     hashscanTopic: hashscanTopicUrl(topicId),
-    hashscanTransaction: hashscanTransactionUrl(transactionId),
+    hashscanTransaction: hashscanMessage,
+    hashscanMessage,
   };
 }
