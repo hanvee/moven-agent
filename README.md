@@ -52,20 +52,27 @@ Run all tests with `npm test`.
 
 ## Hosting it
 
-Moven is two small Node services: the server (`npm start`) and the demo target (`npm run demo-target`). Build with `npm ci` on Node 22. Both listen on the host's `PORT`, so any Node host works.
+The live demo runs on Vercel as two projects built from this code:
 
-- Server variables: `OPERATOR_ID`, `OPERATOR_KEY`, `HCS_TOPIC_ID`, and `GROQ_API_KEY`. Add `AI_PROVIDER=groq` and `GROQ_MODEL=openai/gpt-oss-120b`. `GEMINI_API_KEY` is optional.
-- Demo target variable: `DEMO_PAY_TO` (the account that receives its 1 HBAR). It needs no keys. On Render it uses the host `PORT`. Elsewhere, set `DEMO_TARGET_PORT`.
-- Set these in the host's dashboard. Do not commit them.
-- Hosts with no persistent disk lose `data/payments.jsonl` and `data/pending-certificates.jsonl` on restart. The dashboard still reads certificates from the HCS topic.
+- Moven: https://moven-agent.vercel.app (dashboard, `/api/state`, `/health`, paid `POST /probe`)
+- Demo target: https://moven-demo-target.vercel.app/resource (charges 1 HBAR)
 
-To run `pay-probe` from your own machine against the hosted copy, point it at the public URLs:
+To deploy your own copy with the Vercel CLI:
+
+1. Run `npm run build:vercel`. It bundles `src/vercel-entry.ts` into `app.mjs`, which Vercel serves as an Express function. `public/` is served by Vercel's CDN.
+2. Moven project variables: `OPERATOR_ID`, `OPERATOR_KEY`, `HCS_TOPIC_ID`, `GROQ_API_KEY`, `AI_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-120b`, and optionally `GEMINI_API_KEY`.
+3. Demo target project variables: `MOVEN_ROLE=demo-target` and `DEMO_PAY_TO` (the account that receives its 1 HBAR). It needs no keys.
+4. Run `vercel deploy --prod` in each linked project.
+
+Set variables in Vercel, not in the repo. On Vercel, `data/` files go to `/tmp` and do not persist, so the local payment log resets. The dashboard still reads every certificate from the HCS topic. Local `npm run dev` and `npm run demo-target` work as before.
+
+To run `pay-probe` from your machine against the hosted copy:
 
 ```
-PROBE_URL=https://<moven-url>/probe TARGET_URL=https://<target-url>/resource npm run pay-probe
+PROBE_URL=https://moven-agent.vercel.app/probe TARGET_URL=https://moven-demo-target.vercel.app/resource npm run pay-probe
 ```
 
-An unpaid `POST` to `/probe` should return HTTP 402. That is a free way to check the deploy.
+An unpaid `POST` to `/probe` returns HTTP 402. That is a free way to check a deploy.
 
 ## Dashboard
 
