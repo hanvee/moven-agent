@@ -24,6 +24,11 @@ If a payer or topic already exists, the create scripts print it. Use `--force` t
 
 To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm run top-up -- 30`.
 
+
+## Dashboard
+
+Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, running totals, and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in WIB (UTC+7).
+
 ## Treasury
 
 - The probe price is 10 HBAR.
@@ -52,8 +57,8 @@ Payments are verified and settled by the [Blocky402](https://blocky402.com/docs/
 
 New in this repo:
 
-- `src/server.ts`, the demo target, and the scripts under `src/scripts/`
-- helpers under `src/lib/` for env, keys, treasury rules, the target probe, reports, and HCS certificates
+- `src/server.ts`, the dashboard page, the demo target, and the scripts under `src/scripts/`
+- helpers under `src/lib/` for env, keys, treasury rules, the target probe, reports, HCS certificates, and the dashboard
 
 Reused libraries and services:
 
