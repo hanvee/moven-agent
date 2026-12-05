@@ -50,6 +50,23 @@ When something is slow or down, Moven keeps going:
 
 Run all tests with `npm test`.
 
+## Hosting it
+
+Moven is two small Node services: the server (`npm start`) and the demo target (`npm run demo-target`). Build with `npm ci` on Node 22. Both listen on the host's `PORT`, so any Node host works.
+
+- Server variables: `OPERATOR_ID`, `OPERATOR_KEY`, `HCS_TOPIC_ID`, and `GROQ_API_KEY`. Add `AI_PROVIDER=groq` and `GROQ_MODEL=openai/gpt-oss-120b`. `GEMINI_API_KEY` is optional.
+- Demo target variable: `DEMO_PAY_TO` (the account that receives its 1 HBAR). It needs no keys. On Render it uses the host `PORT`. Elsewhere, set `DEMO_TARGET_PORT`.
+- Set these in the host's dashboard. Do not commit them.
+- Hosts with no persistent disk lose `data/payments.jsonl` and `data/pending-certificates.jsonl` on restart. The dashboard still reads certificates from the HCS topic.
+
+To run `pay-probe` from your own machine against the hosted copy, point it at the public URLs:
+
+```
+PROBE_URL=https://<moven-url>/probe TARGET_URL=https://<target-url>/resource npm run pay-probe
+```
+
+An unpaid `POST` to `/probe` should return HTTP 402. That is a free way to check the deploy.
+
 ## Dashboard
 
 Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (fee in, payouts, AI cost, and kept margin), and recent certificates from the HCS topic. Each certificate row shows a trust score out of 10. Older certificates without a score show "Not scored". The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its fee in or payout record, it is listed as incomplete and left out of the totals.
