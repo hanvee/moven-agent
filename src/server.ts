@@ -76,6 +76,7 @@ async function main() {
   );
 
   const app = express();
+  app.set("trust proxy", true);
   app.use(express.json({ limit: "32kb" }));
 
   app.get("/health", async (_req, res) => {

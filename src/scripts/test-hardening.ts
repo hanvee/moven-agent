@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { Client } from "@hiero-ledger/sdk";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
 import { certificateFailed, submitCertificateSafe, type CertificateSubmitResult } from "../lib/hcs";
+import { DEFAULT_DEMO_TARGET_PORT } from "../lib/constants";
+import { loadDemoTargetPort } from "../lib/env";
 import { assertHttpUrl } from "../lib/target";
 import { withLastGood } from "../lib/last-good";
 import { environmentIssues, envFileIssues } from "../lib/preflight";
@@ -20,6 +22,34 @@ function assert(condition: unknown, message: string): void {
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function testHostedDemoTarget() {
+  assert(
+    environmentIssues({ DEMO_PAY_TO: "0.0.2222" }, { requireOperator: false }).every((i) => i.level !== "fail"),
+    "demo target needs no operator keys",
+  );
+  assert(
+    environmentIssues({ DEMO_PAY_TO: "0.0.2222" }).some((i) => i.level === "fail"),
+    "the Moven server still requires the operator",
+  );
+  const saved = { port: process.env.PORT, render: process.env.RENDER, demo: process.env.DEMO_TARGET_PORT };
+  process.env.PORT = "10000";
+  delete process.env.DEMO_TARGET_PORT;
+  delete process.env.RENDER;
+  assert(loadDemoTargetPort() === DEFAULT_DEMO_TARGET_PORT, "PORT is ignored locally so the target never collides with the server");
+  process.env.RENDER = "true";
+  assert(loadDemoTargetPort() === 10000, "demo target uses the host PORT");
+  process.env.DEMO_TARGET_PORT = "3011";
+  assert(loadDemoTargetPort() === 3011, "DEMO_TARGET_PORT wins");
+  for (const [key, value] of [["PORT", saved.port], ["RENDER", saved.render], ["DEMO_TARGET_PORT", saved.demo]] as const) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  console.log("hosted demo target: ok");
 }
 
 async function testRetry() {
@@ -251,6 +281,7 @@ function testEnvChecks() {
 
 async function main() {
   testEnvChecks();
+  testHostedDemoTarget();
   await testLastGood();
   await testSafeSubmit();
   await testRetry();

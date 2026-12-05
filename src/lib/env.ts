@@ -87,8 +87,13 @@ export function loadTargetUrl(): string | undefined {
 }
 
 
+export function loadFacilitatorUrl(): string {
+  return optional("FACILITATOR_URL") ?? DEFAULT_FACILITATOR_URL;
+}
+
+/** On a host that injects PORT (Render sets RENDER), the demo target listens there when DEMO_TARGET_PORT is unset. */
 export function loadDemoTargetPort(): number {
-  const raw = optional("DEMO_TARGET_PORT");
+  const raw = optional("DEMO_TARGET_PORT") ?? (process.env.RENDER ? optional("PORT") : undefined);
   if (!raw) {
     return DEFAULT_DEMO_TARGET_PORT;
   }

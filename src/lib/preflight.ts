@@ -58,18 +58,26 @@ export function envFileIssues(text: string, env: Env = process.env): Issue[] {
 }
 
 /** Problems with the values Moven will actually use. Values are never included in messages. */
-export function environmentIssues(env: Env = process.env): Issue[] {
+export type EnvironmentOptions = {
+  /** The demo target only receives payment, so it needs no operator account. Default true. */
+  requireOperator?: boolean;
+};
+
+export function environmentIssues(env: Env = process.env, options: EnvironmentOptions = {}): Issue[] {
   const issues: Issue[] = [];
   const fail = (message: string) => issues.push({ level: "fail", message });
   const warn = (message: string) => issues.push({ level: "warn", message });
 
+  const requireOperator = options.requireOperator ?? true;
   const operatorId = clean(env.OPERATOR_ID);
   if (!operatorId) {
-    fail("OPERATOR_ID is missing. Copy .env.example to .env and fill it in.");
+    if (requireOperator) {
+      fail("OPERATOR_ID is missing. Copy .env.example to .env and fill it in.");
+    }
   } else if (!ACCOUNT_ID.test(operatorId)) {
     fail("OPERATOR_ID must look like 0.0.12345.");
   }
-  if (!clean(env.OPERATOR_KEY)) {
+  if (!clean(env.OPERATOR_KEY) && requireOperator) {
     fail("OPERATOR_KEY is missing.");
   }
 
@@ -141,13 +149,16 @@ async function readEnvFileText(): Promise<string> {
 }
 
 /** Check the environment at startup. Prints warnings and throws one clear error for failures. */
-export async function assertStartupEnvironment(env: Env = process.env): Promise<void> {
-  const issues = [...envFileIssues(await readEnvFileText(), env), ...environmentIssues(env)];
+export async function assertStartupEnvironment(
+  env: Env = process.env,
+  options: EnvironmentOptions = {},
+): Promise<void> {
+  const issues = [...envFileIssues(await readEnvFileText(), env), ...environmentIssues(env, options)];
   for (const issue of issues.filter((item) => item.level === "warn")) {
     console.warn(`Warning: ${issue.message}`);
   }
   const failures = issues.filter((item) => item.level === "fail");
   if (failures.length > 0) {
-    throw new Error(`Fix these in .env before starting:\n${failures.map((item) => `- ${item.message}`).join("\n")}`);
+    throw new Error(`Fix these in .env (or the host's environment variables) before starting:\n${failures.map((item) => `- ${item.message}`).join("\n")}`);
   }
 }
