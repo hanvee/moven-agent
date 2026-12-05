@@ -18,6 +18,11 @@ export type DashboardCertificate = {
   incomplete: boolean;
   income: number | null;
   cost: number | null;
+  feeIn: number | null;
+  payout: number | null;
+  aiCost: number | null;
+  kept: number | null;
+  trustScore: number | null;
   hashscanUrl: string;
 };
 
@@ -35,6 +40,10 @@ export type DashboardState = {
     income: number;
     costs: number;
     net: number;
+    feeIn: number;
+    payouts: number;
+    aiCost: number;
+    kept: number;
     probes: number;
     pass: number;
     fail: number;
@@ -81,6 +90,20 @@ function decodeMessage(raw: string): unknown {
   }
 }
 
+
+function optionalHbar(value: unknown): number | null {
+  const amount = parseHbarString(value);
+  return amount === undefined ? null : hbarNumber(amount);
+}
+
+function optionalScore(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(n)) {
+    return null;
+  }
+  return Math.round(Math.min(10, Math.max(0, n)) * 10) / 10;
+}
+
 function toCertificate(message: MirrorTopicMessage): DashboardCertificate | undefined {
   const decoded = decodeMessage(message.message);
   const record = asRecord(decoded);
@@ -95,9 +118,18 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
 
   const targetUrl = typeof record.target === "string" ? record.target.trim() : "";
   const payments = asRecord(record.payments);
+  const pnl = asRecord(record.pnl);
   const income = paymentHbar(payments?.income);
   const cost = paymentHbar(payments?.cost);
-  const incomplete = income === null || cost === null;
+  const feeIn = optionalHbar(pnl?.feeInHbar) ?? income;
+  const payout = optionalHbar(pnl?.payoutHbar) ?? cost;
+  const aiCost = optionalHbar(pnl?.aiCostHbar);
+  const keptFromPnl = optionalHbar(pnl?.keptHbar);
+  const kept =
+    keptFromPnl ??
+    (feeIn !== null && payout !== null ? Math.round((feeIn - payout - (aiCost ?? 0)) * 1e8) / 1e8 : null);
+  const incomplete = feeIn === null || payout === null;
+  const trustScore = optionalScore(record.trustScore);
   const consensusTimestamp = message.consensus_timestamp ?? "";
   const hashscanUrl = consensusTimestamp
     ? hashscanTransactionByTimestampUrl(consensusTimestamp)
@@ -112,6 +144,11 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     incomplete,
     income,
     cost,
+    feeIn,
+    payout,
+    aiCost,
+    kept,
+    trustScore,
     hashscanUrl,
   };
 }
@@ -127,8 +164,10 @@ export async function buildDashboardState(options: {
     .filter((row): row is DashboardCertificate => row !== undefined)
     .sort((a, b) => b.seq - a.seq);
 
-  let incomeTinybars = 0n;
-  let costsTinybars = 0n;
+  let feeInTinybars = 0n;
+  let payoutTinybars = 0n;
+  let aiCostTinybars = 0n;
+  let keptTinybars = 0n;
   let pass = 0;
   let fail = 0;
   let incomplete = 0;
@@ -143,12 +182,18 @@ export async function buildDashboardState(options: {
     } else {
       fail += 1;
     }
-    incomeTinybars += parseHbarString(String(row.income)) ?? 0n;
-    costsTinybars += parseHbarString(String(row.cost)) ?? 0n;
+    feeInTinybars += parseHbarString(row.feeIn) ?? 0n;
+    payoutTinybars += parseHbarString(row.payout) ?? 0n;
+    aiCostTinybars += parseHbarString(row.aiCost ?? 0) ?? 0n;
+    keptTinybars += parseHbarString(row.kept) ?? 0n;
   }
 
-  const income = hbarNumber(incomeTinybars);
-  const costs = hbarNumber(costsTinybars);
+  const feeIn = hbarNumber(feeInTinybars);
+  const payouts = hbarNumber(payoutTinybars);
+  const aiCost = hbarNumber(aiCostTinybars);
+  const kept = hbarNumber(keptTinybars);
+  const income = feeIn;
+  const costs = payouts;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -173,7 +218,11 @@ export async function buildDashboardState(options: {
     totals: {
       income,
       costs,
-      net: hbarNumber(incomeTinybars - costsTinybars),
+      net: kept,
+      feeIn,
+      payouts,
+      aiCost,
+      kept,
       probes: pass + fail,
       pass,
       fail,

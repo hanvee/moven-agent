@@ -154,6 +154,7 @@ a { color: inherit; }
 .c-time { width: 188px; }
 .c-verdict { width: 140px; }
 .c-num { width: 124px; text-align: right !important; }
+.c-trust { width: 100px; }
 .c-link { width: 140px; }
 .t-local { font-weight: 500; display: block; }
 .t-utc { display: block; color: var(--ink-3); font-size: 14px; }
@@ -237,7 +238,7 @@ a { color: inherit; }
   .tablewrap { background: transparent; border: 0; }
   .ct, .ct tbody, .ct tr, .ct td { display: block; width: 100%; }
   .ct thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .ct tbody tr { background: var(--card); border: 1px solid var(--rule); border-top: 2px solid var(--ink); margin-bottom: var(--s4); padding: var(--s3) var(--s4); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px var(--s3); grid-template-areas: "verdict verdict verdict time time time" "target target target target target target" "income income cost cost link link"; align-items: end; }
+  .ct tbody tr { background: var(--card); border: 1px solid var(--rule); border-top: 2px solid var(--ink); margin-bottom: var(--s4); padding: var(--s3) var(--s4); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px var(--s3); grid-template-areas: "verdict verdict trust time time time" "target target target target target target" "income income cost cost link link"; align-items: end; }
   .ct td { padding: 0; border: 0 !important; }
   .ct tbody tr:hover td { background: transparent; }
   .ct td.c-verdict { grid-area: verdict; width: auto; align-self: start; }
@@ -247,6 +248,7 @@ a { color: inherit; }
   .ct td.c-num { width: auto; text-align: left !important; }
   .ct td.c-num::before { content: attr(data-label); display: block; font-size: 14px; color: var(--ink-3); font-family: var(--font-text); }
   .ct td.c-num.num { text-align: left; }
+  .ct td.c-trust { grid-area: trust; }
   .ct td.c-income { grid-area: income; }
   .ct td.c-cost { grid-area: cost; }
   .ct td.c-link { grid-area: link; width: auto; text-align: right; }

@@ -75,22 +75,29 @@
     <div class="stmt">
       <div class="stmt__row">
         <div class="stmt__label">
-          <span class="stmt__name">Income</span>
+          <span class="stmt__name">Fee in</span>
           <span class="stmt__how" id="income-how">36 probes at 10 HBAR</span>
         </div>
         <div class="stmt__num stmt__num--m"><span id="income">360.0000</span> <span class="unit">HBAR</span></div>
       </div>
       <div class="stmt__row">
         <div class="stmt__label">
-          <span class="stmt__name">Costs</span>
+          <span class="stmt__name">Payouts</span>
           <span class="stmt__how" id="costs-how">0.0771 HBAR per probe on average</span>
         </div>
         <div class="stmt__num stmt__num--m"><span class="minus" aria-hidden="true">&minus;</span><span id="costs">2.7773</span> <span class="unit">HBAR</span></div>
       </div>
+      <div class="stmt__row">
+        <div class="stmt__label">
+          <span class="stmt__name">AI cost</span>
+          <span class="stmt__how" id="ai-how">Gemini free tier, no HBAR charged</span>
+        </div>
+        <div class="stmt__num stmt__num--m"><span class="minus" aria-hidden="true">&minus;</span><span id="ai-cost">0.0000</span> <span class="unit">HBAR</span></div>
+      </div>
       <div class="stmt__row stmt__row--net">
         <div class="stmt__label">
-          <span class="stmt__name stmt__name--net">Net profit</span>
-          <span class="stmt__how" id="net-how">99.2% of income kept</span>
+          <span class="stmt__name stmt__name--net">Kept margin</span>
+          <span class="stmt__how" id="net-how">99.2% of fee in kept</span>
         </div>
         <div class="stmt__num stmt__num--xl" id="net-wrap"><span id="net-int">357</span><span class="stmt__dec" id="net-dec">.2227</span> <span class="unit">HBAR</span></div>
       </div>
@@ -160,8 +167,9 @@
             <th scope="col" class="c-time">Time <span class="th-sub" id="tz-label">Local and UTC</span></th>
             <th scope="col" class="c-target">Target URL</th>
             <th scope="col" class="c-verdict">Verdict</th>
-            <th scope="col" class="c-num">Income</th>
-            <th scope="col" class="c-num">Cost</th>
+            <th scope="col" class="c-num c-trust">Trust</th>
+            <th scope="col" class="c-num">Fee in</th>
+            <th scope="col" class="c-num">Payout</th>
             <th scope="col" class="c-link">HCS message</th>
           </tr>
         </thead>

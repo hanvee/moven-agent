@@ -120,16 +120,22 @@
     document.querySelector(".pay").classList.toggle("is-surge", surge);
 
     // Ledger statement
-    $("income").textContent = fmt(t.income, 4);
-    $("costs").textContent = fmt(t.costs, 4);
-    var netStr = fmt(Math.abs(t.net), 4);
+    var feeIn = t.feeIn != null ? t.feeIn : t.income;
+    var payouts = t.payouts != null ? t.payouts : t.costs;
+    var aiCost = t.aiCost != null ? t.aiCost : 0;
+    var kept = t.kept != null ? t.kept : t.net;
+    $("income").textContent = fmt(feeIn, 4);
+    $("costs").textContent = fmt(payouts, 4);
+    $("ai-cost").textContent = fmt(aiCost, 4);
+    var netStr = fmt(Math.abs(kept), 4);
     var dot = netStr.indexOf(".");
-    $("net-int").textContent = (t.net < 0 ? "\u2212" : "") + netStr.slice(0, dot);
+    $("net-int").textContent = (kept < 0 ? "\u2212" : "") + netStr.slice(0, dot);
     $("net-dec").textContent = netStr.slice(dot);
-    $("net-wrap").classList.toggle("is-negative", t.net < 0);
-    $("income-how").textContent = t.probes + " probes at " + state.price.base + " HBAR";
-    $("costs-how").textContent = t.probes > 0 ? fmt(t.costs / t.probes, 4) + " HBAR per probe on average" : "No probes yet";
-    $("net-how").textContent = t.income > 0 ? pct(t.net, t.income) + " of income kept" : "No income yet";
+    $("net-wrap").classList.toggle("is-negative", kept < 0);
+    $("income-how").textContent = t.probes + " certified probes";
+    $("costs-how").textContent = t.probes > 0 ? fmt(payouts / t.probes, 4) + " HBAR per probe on average" : "No probes yet";
+    $("ai-how").textContent = aiCost === 0 ? "Gemini free tier, no HBAR charged" : "Set by AI_COST_HBAR";
+    $("net-how").textContent = feeIn > 0 ? pct(kept, feeIn) + " of fee in kept" : "No fee in yet";
     $("ledger-note").textContent = t.incomplete + (t.incomplete === 1 ? " incomplete row is" : " incomplete rows are") + " excluded.";
 
     // Balance + gauge (scale is the larger of the balance and 2x reserve; the tick marks the reserve)
@@ -203,8 +209,16 @@
       if (c.incomplete) wrap.appendChild(el("span", "tag tag--incomplete", "Incomplete"));
       tdV.appendChild(wrap);
 
-      var tdIn = money(c.income, "c-num c-income", "Income");
-      var tdCost = money(c.cost, "c-num c-cost", "Cost");
+      var tdTrust = el("td", "c-num c-trust num");
+      tdTrust.setAttribute("data-label", "Trust");
+      if (c.trustScore == null) {
+        tdTrust.className += " num--missing";
+        tdTrust.textContent = "Not scored";
+      } else {
+        tdTrust.textContent = String(c.trustScore) + " / 10";
+      }
+      var tdIn = money(c.feeIn != null ? c.feeIn : c.income, "c-num c-income", "Fee in");
+      var tdCost = money(c.payout != null ? c.payout : c.cost, "c-num c-cost", "Payout");
 
       var tdLink = el("td", "c-link");
       var href = safeHashscan(c.hashscanUrl);
@@ -221,7 +235,7 @@
       }
 
       tr.appendChild(tdTime); tr.appendChild(tdTarget); tr.appendChild(tdV);
-      tr.appendChild(tdIn); tr.appendChild(tdCost); tr.appendChild(tdLink);
+      tr.appendChild(tdTrust); tr.appendChild(tdIn); tr.appendChild(tdCost); tr.appendChild(tdLink);
       tb.appendChild(tr);
     });
 
