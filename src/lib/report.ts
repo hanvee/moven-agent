@@ -2,13 +2,17 @@ import { tinybarsToHbarString } from "./constants";
 import type { TargetProbeResult } from "./target";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-// Official Groq JSON Object Mode example, a current production chat model on the free developer tier.
-export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+// Checked against the live Groq models list. llama-3.3-70b-versatile is no longer offered.
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+// Tried in order when the configured Groq model is missing or rejected.
+export const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 const GEMINI_TIMEOUT_MS = 12_000;
 const GEMINI_ATTEMPTS = 1;
 const GROQ_TIMEOUT_MS = 15_000;
 const GROQ_ATTEMPTS = 2;
 const PROVIDER_RETRY_MS = 500;
+// Hard stop for all AI providers together. After this the rule-based report is used.
+const REPORT_DEADLINE_MS = 40_000;
 
 export const QUALITY_CHECK_IDS = ["correctness", "completeness", "speed", "value"] as const;
 export type QualityCheckId = (typeof QUALITY_CHECK_IDS)[number];
@@ -46,6 +50,8 @@ export type ReportWriter = (
 
 export type WriteProbeReportOptions = {
   writers?: Partial<Record<"groq" | "gemini", ReportWriter>>;
+  fetchFn?: typeof fetch;
+  deadlineMs?: number;
 };
 
 const CHECK_LABEL: Record<QualityCheckId, string> = {
@@ -363,6 +369,31 @@ const REPORT_SCHEMA = {
   required: ["result", "summary", "trustScore", "checks", "fixes"],
 };
 
+const GROQ_REPORT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["result", "summary", "trustScore", "checks", "fixes"],
+  properties: {
+    result: { type: "string", enum: ["pass", "fail"] },
+    summary: { type: "string" },
+    trustScore: { type: "number" },
+    checks: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "score", "reason"],
+        properties: {
+          id: { type: "string", enum: ["correctness", "completeness", "speed", "value"] },
+          score: { type: "number" },
+          reason: { type: "string" },
+        },
+      },
+    },
+    fixes: { type: "array", items: { type: "string" } },
+  },
+};
+
 function probePayload(target: TargetProbeResult): string {
   return JSON.stringify({
     url: target.url,
@@ -396,19 +427,36 @@ const REPORT_INSTRUCTIONS = [
   "Do not invent payment amounts. Do not use labels other than the four check ids.",
 ].join(" ");
 
-function isRetryableProviderFailure(status: number | undefined, error: unknown): boolean {
-  if (status === 429 || status === 500 || status === 503) {
+function errorStatus(error: unknown): number | undefined {
+  if (error && typeof error === "object" && "status" in error) {
+    const status = Number((error as { status?: unknown }).status);
+    return Number.isFinite(status) ? status : undefined;
+  }
+  return undefined;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+// Retry only when a second try can help: rate limits, server errors, dropped connections.
+function isRetryableProviderFailure(error: unknown): boolean {
+  const status = errorStatus(error);
+  if (status === 429 || (status !== undefined && status >= 500)) {
     return true;
   }
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-  const name = "name" in error ? String(error.name) : "";
-  return name === "TimeoutError" || name === "AbortError" || name === "TypeError";
+  return !isTimeoutError(error) && error instanceof TypeError;
 }
 
 async function delay(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function httpError(response: Response): Error {
+  const error = new Error(`HTTP ${response.status}`);
+  (error as Error & { status?: number }).status = response.status;
+  return error;
 }
 
 function groqText(data: unknown): string | undefined {
@@ -435,13 +483,40 @@ export function reportProviderOrder(ai: AiConfig): Array<"groq" | "gemini"> {
   return [...groq, ...gemini];
 }
 
-async function geminiReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
+export function groqModelCandidates(configured: string): string[] {
+  const seen = new Set<string>();
+  return [configured, DEFAULT_GROQ_MODEL, ...GROQ_FALLBACK_MODELS].filter((model) => {
+    const name = model.trim();
+    if (!name || seen.has(name)) {
+      return false;
+    }
+    seen.add(name);
+    return true;
+  });
+}
+
+// gpt-oss models support strict JSON schema output. Other models use plain JSON mode.
+function groqResponseFormat(model: string) {
+  if (model.startsWith("openai/gpt-oss")) {
+    return {
+      type: "json_schema",
+      json_schema: { name: "probe_report", strict: true, schema: GROQ_REPORT_SCHEMA },
+    };
+  }
+  return { type: "json_object" };
+}
+
+async function geminiReportOnce(
+  target: TargetProbeResult,
+  ai: AiConfig,
+  fetchFn: typeof fetch,
+): Promise<ProbeReport | undefined> {
   if (!ai.geminiApiKey) {
     return undefined;
   }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ai.geminiModel)}:generateContent`;
-  const response = await fetch(url, {
+  const response = await fetchFn(url, {
     method: "POST",
     headers: {
       "x-goog-api-key": ai.geminiApiKey,
@@ -460,9 +535,7 @@ async function geminiReportOnce(target: TargetProbeResult, ai: AiConfig): Promis
   });
 
   if (!response.ok) {
-    const error = new Error(`HTTP ${response.status}`);
-    (error as Error & { status?: number }).status = response.status;
-    throw error;
+    throw httpError(response);
   }
 
   const parsed = parseQualityReport(geminiText(await response.json()) ?? "", target.latencyMs);
@@ -472,12 +545,17 @@ async function geminiReportOnce(target: TargetProbeResult, ai: AiConfig): Promis
   return { ...parsed, provider: "gemini", model: ai.geminiModel };
 }
 
-async function groqReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
+async function groqReportOnce(
+  target: TargetProbeResult,
+  ai: AiConfig,
+  model: string,
+  fetchFn: typeof fetch,
+): Promise<ProbeReport | undefined> {
   if (!ai.groqApiKey) {
     return undefined;
   }
 
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetchFn("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${ai.groqApiKey}`,
@@ -485,9 +563,9 @@ async function groqReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<
     },
     signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
     body: JSON.stringify({
-      model: ai.groqModel,
+      model,
       temperature: 0,
-      response_format: { type: "json_object" },
+      response_format: groqResponseFormat(model),
       messages: [
         { role: "system", content: REPORT_INSTRUCTIONS },
         { role: "user", content: probePayload(target) },
@@ -496,72 +574,87 @@ async function groqReportOnce(target: TargetProbeResult, ai: AiConfig): Promise<
   });
 
   if (!response.ok) {
-    const error = new Error(`HTTP ${response.status}`);
-    (error as Error & { status?: number }).status = response.status;
-    throw error;
+    throw httpError(response);
   }
 
   const parsed = parseQualityReport(groqText(await response.json()) ?? "", target.latencyMs);
   if (!parsed) {
     return undefined;
   }
-  return { ...parsed, provider: "groq", model: ai.groqModel };
+  return { ...parsed, provider: "groq", model };
 }
 
+type ProviderOutcome = { timedOut: boolean };
+
 async function runProvider(
-  label: "groq" | "gemini",
+  label: string,
   write: () => Promise<ProbeReport | undefined>,
   attempts: number,
+  outcome?: ProviderOutcome,
 ): Promise<ProbeReport | undefined> {
-  let lastError: unknown;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const report = await write();
       if (report) {
         return report;
       }
-      console.warn(`${label} report was invalid; trying the next provider.`);
+      console.warn(`${label} report was invalid; trying the next option.`);
       return undefined;
     } catch (error) {
-      lastError = error;
-      const status =
-        error && typeof error === "object" && "status" in error
-          ? Number((error as { status?: number }).status)
-          : undefined;
-      if (attempt < attempts && isRetryableProviderFailure(status, error)) {
-        console.warn(
-          `${label} report failed (${error instanceof Error ? error.message : "error"}); retrying.`,
-        );
+      if (attempt < attempts && isRetryableProviderFailure(error)) {
+        console.warn(`${label} report failed (${error instanceof Error ? error.message : "error"}); retrying.`);
         await delay(PROVIDER_RETRY_MS);
         continue;
       }
-      const detail = error instanceof Error ? error.message : "error";
-      console.warn(`${label} report failed (${detail}); trying the next provider.`);
+      if (outcome && isTimeoutError(error)) {
+        outcome.timedOut = true;
+      }
+      const detail = isTimeoutError(error) ? "timed out" : error instanceof Error ? error.message : "error";
+      console.warn(`${label} report failed (${detail}); trying the next option.`);
       return undefined;
     }
-  }
-  if (lastError) {
-    const detail = lastError instanceof Error ? lastError.message : "error";
-    console.warn(`${label} report failed (${detail}); trying the next provider.`);
   }
   return undefined;
 }
 
-export async function writeProbeReport(
+// Try the configured Groq model, then known good ones. A timeout stops the search, because
+// another model would hit the same outage.
+async function groqReport(
   target: TargetProbeResult,
   ai: AiConfig,
-  options?: WriteProbeReportOptions,
-): Promise<ProbeReport> {
-  const fallback = ruleBasedReport(target);
+  fetchFn: typeof fetch,
+): Promise<ProbeReport | undefined> {
+  for (const model of groqModelCandidates(ai.groqModel)) {
+    const outcome: ProviderOutcome = { timedOut: false };
+    const report = await runProvider(
+      `groq (${model})`,
+      () => groqReportOnce(target, ai, model, fetchFn),
+      GROQ_ATTEMPTS,
+      outcome,
+    );
+    if (report) {
+      return report;
+    }
+    if (outcome.timedOut) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+async function tryProviders(
+  target: TargetProbeResult,
+  ai: AiConfig,
+  options: WriteProbeReportOptions | undefined,
+): Promise<ProbeReport | undefined> {
+  const fetchFn = options?.fetchFn ?? fetch;
   const writers = {
     groq: () =>
-      options?.writers?.groq
-        ? options.writers.groq(target, ai)
-        : runProvider("groq", () => groqReportOnce(target, ai), GROQ_ATTEMPTS),
+      options?.writers?.groq ? options.writers.groq(target, ai) : groqReport(target, ai, fetchFn),
     gemini: () =>
       options?.writers?.gemini
         ? options.writers.gemini(target, ai)
-        : runProvider("gemini", () => geminiReportOnce(target, ai), GEMINI_ATTEMPTS),
+        : runProvider("gemini", () => geminiReportOnce(target, ai, fetchFn), GEMINI_ATTEMPTS),
   };
 
   for (const name of reportProviderOrder(ai)) {
@@ -572,10 +665,34 @@ export async function writeProbeReport(
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : "error";
-      console.warn(`${name} report failed (${detail}); trying the next provider.`);
+      console.warn(`${name} report failed (${detail}); trying the next option.`);
     }
   }
-  return fallback;
+  return undefined;
+}
+
+export async function writeProbeReport(
+  target: TargetProbeResult,
+  ai: AiConfig,
+  options?: WriteProbeReportOptions,
+): Promise<ProbeReport> {
+  const fallback = ruleBasedReport(target);
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn("AI reports took too long; using the rule-based report.");
+      resolve(undefined);
+    }, options?.deadlineMs ?? REPORT_DEADLINE_MS);
+  });
+  try {
+    return (await Promise.race([tryProviders(target, ai, options), deadline])) ?? fallback;
+  } catch {
+    return fallback;
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 export function checkLabel(id: QualityCheckId): string {

@@ -1,4 +1,5 @@
 import {
+  groqModelCandidates,
   reportProviderOrder,
   ruleBasedReport,
   writeProbeReport,
@@ -85,6 +86,111 @@ const validGroq: ReportWriter = async () => ({
   ],
   fixes: ["Add more detail to the response."],
 });
+
+function chatResponse(content: string): Response {
+  return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const goodReportJson = JSON.stringify({
+  result: "pass",
+  summary: "Looks fine.",
+  trustScore: 99,
+  checks: [
+    { id: "correctness", score: 14, reason: "Returned HTTP 200." },
+    { id: "completeness", score: -3, reason: "Body present." },
+    { id: "speed", score: "7.26", reason: "Fast enough." },
+    { id: "value", score: 8, reason: "Worth 1 HBAR." },
+  ],
+  fixes: ["Add detail."],
+});
+
+async function testGroqHttp() {
+  const groqOnly: AiConfig = {
+    provider: "groq",
+    groqApiKey: "test-groq",
+    groqModel: "llama-3.3-70b-versatile",
+    geminiModel: "gemini-3.8-flash",
+  };
+  assert(
+    groqModelCandidates("llama-3.3-70b-versatile").join(",") ===
+      "llama-3.3-70b-versatile,openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b",
+    "candidate list starts with the configured model, then known good ones",
+  );
+  assert(
+    groqModelCandidates("openai/gpt-oss-120b")[0] === "openai/gpt-oss-120b" &&
+      groqModelCandidates("openai/gpt-oss-120b").length === 3,
+    "duplicate models are removed",
+  );
+
+  const requested: string[] = [];
+  const formats: string[] = [];
+  const missingModelThenOk = (async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { model: string; response_format: { type: string } };
+    requested.push(body.model);
+    formats.push(body.response_format.type);
+    if (body.model === "llama-3.3-70b-versatile") {
+      return new Response(JSON.stringify({ error: { code: "model_not_found" } }), { status: 404 });
+    }
+    return chatResponse(goodReportJson);
+  }) as typeof fetch;
+  const recovered = await writeProbeReport(paidTarget, groqOnly, { fetchFn: missingModelThenOk });
+  assertShape(recovered, "groq");
+  assert(recovered.model === "openai/gpt-oss-120b", `model recorded, got ${recovered.model}`);
+  assert(requested.join(",") === "llama-3.3-70b-versatile,openai/gpt-oss-120b", requested.join(","));
+  assert(formats.join(",") === "json_object,json_schema", formats.join(","));
+  const scores = recovered.checks.map((check) => check.score);
+  assert(scores.every((score) => score >= 0 && score <= 10), "scores are clamped to 0..10");
+  assert(recovered.checks.find((c) => c.id === "speed")?.score === 7.3, "string scores are rounded");
+  assert(recovered.trustScore <= 10 && recovered.trustScore === 6.3, `trust derived from checks, got ${recovered.trustScore}`);
+  console.log("missing Groq model falls back to a live model and clamps scores: ok");
+
+  const malformed = (async () => chatResponse("not json at all")) as typeof fetch;
+  const afterMalformed = await writeProbeReport(paidTarget, groqOnly, { fetchFn: malformed });
+  assertShape(afterMalformed, "rules");
+  console.log("malformed Groq JSON ends in the rule-based report: ok");
+
+  const emptyReason = (async () =>
+    chatResponse(
+      JSON.stringify({
+        result: "pass",
+        summary: "ok",
+        trustScore: 5,
+        checks: [
+          { id: "correctness", score: 5, reason: "" },
+          { id: "completeness", score: 5, reason: "x" },
+          { id: "speed", score: 5, reason: "x" },
+          { id: "value", score: 5, reason: "x" },
+        ],
+        fixes: [],
+      }),
+    )) as typeof fetch;
+  const afterEmpty = await writeProbeReport(paidTarget, groqOnly, { fetchFn: emptyReason });
+  assertShape(afterEmpty, "rules");
+  console.log("empty check reasons are rejected: ok");
+
+  let rateLimitCalls = 0;
+  const rateLimited = (async () => {
+    rateLimitCalls += 1;
+    return rateLimitCalls === 1 ? new Response("{}", { status: 429 }) : chatResponse(goodReportJson);
+  }) as typeof fetch;
+  const afterRateLimit = await writeProbeReport(paidTarget, { ...groqOnly, groqModel: "openai/gpt-oss-120b" }, { fetchFn: rateLimited });
+  assertShape(afterRateLimit, "groq");
+  assert(rateLimitCalls === 2, "HTTP 429 is retried once");
+  console.log("HTTP 429 is retried: ok");
+
+  const hang: ReportWriter = () => new Promise(() => undefined);
+  const started = Date.now();
+  const afterDeadline = await writeProbeReport(paidTarget, bothKeys("groq"), {
+    writers: { groq: hang, gemini: hang },
+    deadlineMs: 50,
+  });
+  assertShape(afterDeadline, "rules");
+  assert(Date.now() - started < 2000, "deadline stops a stuck provider");
+  console.log("a stuck provider cannot block the probe: ok");
+}
 
 async function main() {
   const paid = await writeProbeReport(paidTarget, {
@@ -210,6 +316,7 @@ async function main() {
   assert(called.join(",") === "", `rules override should skip AI, got ${called.join(",")}`);
   console.log("AI_PROVIDER=rules skips Groq and Gemini: ok");
 
+  await testGroqHttp();
   console.log("REPORT_FALLBACK_OK");
 }
 
