@@ -1,4 +1,6 @@
-const MIRROR_BASE = "https://testnet.mirrornode.hedera.com";
+import { fetchWithTimeout, getJsonWithRetry } from "./retry";
+
+export const MIRROR_BASE = "https://testnet.mirrornode.hedera.com";
 const MIRROR_TX_URL = `${MIRROR_BASE}/api/v1/transactions`;
 
 type MirrorTransfer = { account?: string; amount?: number | string };
@@ -55,8 +57,13 @@ export async function findIncomingHbarTransfer(options: {
   const url = `${MIRROR_TX_URL}?account.id=${encodeURIComponent(options.creditAccount)}&transactiontype=cryptotransfer&result=success&order=desc&limit=10`;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const response = await fetch(url);
-    if (response.ok) {
+    let response: Response | undefined;
+    try {
+      response = await fetchWithTimeout(url, {}, 8_000);
+    } catch {
+      // A slow or failed mirror read counts as "not found yet" and is retried.
+    }
+    if (response?.ok) {
       const data = (await response.json()) as { transactions?: MirrorTransaction[] };
       for (const tx of data.transactions ?? []) {
         const transfers = tx.transfers ?? [];
@@ -146,6 +153,11 @@ export function assembleTopicMessages(messages: MirrorTopicMessage[]): MirrorTop
   return assembled;
 }
 
+type TopicPage = {
+  messages?: MirrorTopicMessage[];
+  links?: { next?: string | null };
+};
+
 /** Fetch all messages on an HCS topic from the testnet mirror node, oldest first. */
 export async function listTopicMessages(topicId: string): Promise<MirrorTopicMessage[]> {
   const messages: MirrorTopicMessage[] = [];
@@ -153,16 +165,13 @@ export async function listTopicMessages(topicId: string): Promise<MirrorTopicMes
     `${MIRROR_BASE}/api/v1/topics/${encodeURIComponent(topicId)}/messages?order=asc&limit=100`;
 
   while (url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) {
-      throw new Error(`The mirror node returned HTTP ${response.status} when reading topic ${topicId}.`);
-    }
-    const data = (await response.json()) as {
-      messages?: MirrorTopicMessage[];
-      links?: { next?: string | null };
-    };
+    const data: TopicPage = await getJsonWithRetry<TopicPage>(url, { attempts: 3, delayMs: 700 }).catch((error) => {
+      const detail = error instanceof Error ? error.message : "request failed";
+      throw new Error(`The mirror node could not be read for topic ${topicId} (${detail}).`);
+    });
     messages.push(...(data.messages ?? []));
-    url = data.links?.next || undefined;
+    const next: string | null | undefined = data.links?.next;
+    url = next ? (next.startsWith("/") ? `${MIRROR_BASE}${next}` : next) : undefined;
     if (messages.length > 1000) {
       break;
     }
