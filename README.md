@@ -27,7 +27,7 @@ To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm r
 
 ## Dashboard
 
-Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, running totals, and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside.
+Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (income, costs, and net profit), and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its income or cost record, it is listed as incomplete and left out of the totals.
 
 ## Treasury
 
@@ -57,8 +57,10 @@ Payments are verified and settled by the [Blocky402](https://blocky402.com/docs/
 
 New in this repo:
 
-- `src/server.ts`, the dashboard page, the demo target, and the scripts under `src/scripts/`
+- `src/server.ts`, the dashboard page under `public/`, the demo target, and the scripts under `src/scripts/`
 - helpers under `src/lib/` for env, keys, treasury rules, the target probe, reports, HCS certificates, and the dashboard
+
+The dashboard page under `public/` was adapted from a designer mockup.
 
 Reused libraries and services:
 
