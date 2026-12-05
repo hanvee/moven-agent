@@ -170,7 +170,19 @@ async function main() {
     console.log(`Operator balance: ${operatorBefore.toString()}`);
     console.log(`1. POST ${url} (no payment)`);
 
-    let response = await fetch(url, { method: "POST", headers: jsonHeaders, body });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: jsonHeaders,
+        body,
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new Error(
+        `Could not reach Moven at ${url}. Start it with npm run dev, or check PROBE_URL and PORT.`,
+      );
+    }
     console.log(`   Status: ${response.status}`);
 
     if (response.status === 503) {
@@ -194,11 +206,18 @@ async function main() {
     const paymentHeaders = httpClient.encodePaymentSignatureHeader(paymentPayload);
 
     console.log("3. Retrying with payment...");
-    response = await fetch(url, {
-      method: "POST",
-      headers: { ...jsonHeaders, ...paymentHeaders },
-      body,
-    });
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { ...jsonHeaders, ...paymentHeaders },
+        body,
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch {
+      throw new Error(
+        "The paid request did not finish. The payment may have gone through. Check the dashboard and HashScan before paying again.",
+      );
+    }
     console.log(`   Status: ${response.status}`);
 
     if (!response.ok) {

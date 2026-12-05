@@ -35,6 +35,21 @@ If a payer or topic already exists, the create scripts print it. Use `--force` t
 To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm run top-up -- 30`.
 
 
+## Check before you run
+
+Run `npm run doctor` before a demo. It spends no HBAR. It checks your `.env`, the operator and payer balances (it warns under 25 HBAR), the mirror node, the facilitator, the HCS topic, each AI provider with a tiny live call, and the ports. Each line says PASS, WARN, or FAIL. It never prints secrets.
+
+Moven also checks `.env` when it starts, and says what to fix. If a port is taken, it tells you which variable to change.
+
+When something is slow or down, Moven keeps going:
+
+- A bad target url is rejected before any payment is taken.
+- If the AI report fails, Moven tries the next provider, then the rule-based report.
+- If the certificate cannot be posted, the probe still returns its report and saves a copy in `data/pending-certificates.jsonl`. Moven does not retry the post, so it cannot post twice.
+- If the mirror node is slow, the dashboard shows the last good data.
+
+Run all tests with `npm test`.
+
 ## Dashboard
 
 Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (fee in, payouts, AI cost, and kept margin), and recent certificates from the HCS topic. Each certificate row shows a trust score out of 10. Older certificates without a score show "Not scored". The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its fee in or payout record, it is listed as incomplete and left out of the totals.
