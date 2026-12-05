@@ -5,9 +5,17 @@ import {
   TINYBARS_PER_HBAR,
   parseHbarString,
 } from "./constants";
-import { hashscanAccountUrl, hashscanTopicUrl, hashscanTransactionByTimestampUrl } from "./hashscan";
+import { hashscanAccountUrl, hashscanTopicUrl, hashscanTransactionByTimestampUrl, hashscanTransactionUrl } from "./hashscan";
 import { listTopicMessages, type MirrorTopicMessage } from "./mirror";
+import { QUALITY_CHECK_IDS } from "./report";
 import type { TreasuryState } from "./treasury";
+
+export type DashboardCheck = {
+  id: string;
+  score: number;
+  reason: string;
+  latencyMs: number | null;
+};
 
 export type DashboardCertificate = {
   seq: number;
@@ -23,6 +31,11 @@ export type DashboardCertificate = {
   aiCost: number | null;
   kept: number | null;
   trustScore: number | null;
+  summary: string | null;
+  checks: DashboardCheck[] | null;
+  fixes: string[] | null;
+  paymentInUrl: string | null;
+  payoutUrl: string | null;
   hashscanUrl: string;
 };
 
@@ -104,6 +117,86 @@ function optionalScore(value: unknown): number | null {
   return Math.round(Math.min(10, Math.max(0, n)) * 10) / 10;
 }
 
+function optionalText(value: unknown, max = 800): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const text = value.trim();
+  if (!text) {
+    return null;
+  }
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function hashscanLink(value: unknown): string | null {
+  return typeof value === "string" && value.startsWith("https://hashscan.io/") ? value : null;
+}
+
+function paymentLink(side: unknown): string | null {
+  const record = asRecord(side);
+  if (!record) {
+    return null;
+  }
+  const direct = hashscanLink(record.hashscan);
+  if (direct) {
+    return direct;
+  }
+  if (typeof record.transactionId === "string" && record.transactionId.trim()) {
+    return hashscanTransactionUrl(record.transactionId.trim());
+  }
+  return null;
+}
+
+function latencyFromReason(reason: string): number | null {
+  const match = reason.match(/(\d+)\s*ms\b/i);
+  if (!match) {
+    return null;
+  }
+  const ms = Number(match[1]);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function toChecks(value: unknown): DashboardCheck[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const byId = new Map<string, DashboardCheck>();
+  for (const item of value) {
+    const record = asRecord(item);
+    if (!record) {
+      continue;
+    }
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    const score = optionalScore(record.score);
+    const reason = optionalText(record.reason, 400) ?? "";
+    if (!id || score === null) {
+      continue;
+    }
+    byId.set(id, {
+      id,
+      score,
+      reason,
+      latencyMs: id === "speed" ? latencyFromReason(reason) : null,
+    });
+  }
+  const ordered = QUALITY_CHECK_IDS.map((id) => byId.get(id)).filter((check): check is DashboardCheck => Boolean(check));
+  const extras = [...byId.values()].filter((check) => !QUALITY_CHECK_IDS.includes(check.id as (typeof QUALITY_CHECK_IDS)[number]));
+  const checks = [...ordered, ...extras];
+  return checks.length > 0 ? checks : null;
+}
+
+function toFixes(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const fixes = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  return fixes.length > 0 ? fixes : null;
+}
+
 function toCertificate(message: MirrorTopicMessage): DashboardCertificate | undefined {
   const decoded = decodeMessage(message.message);
   const record = asRecord(decoded);
@@ -149,6 +242,11 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     aiCost,
     kept,
     trustScore,
+    summary: optionalText(record.summary) ?? optionalText(record.report),
+    checks: toChecks(record.checks),
+    fixes: toFixes(record.fixes),
+    paymentInUrl: paymentLink(payments?.income),
+    payoutUrl: paymentLink(payments?.cost),
     hashscanUrl,
   };
 }
