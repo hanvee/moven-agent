@@ -87,7 +87,64 @@ export type MirrorTopicMessage = {
   consensus_timestamp: string;
   message: string;
   topic_id?: string;
+  chunk_info?: {
+    number?: number;
+    total?: number;
+    initial_transaction_id?: {
+      account_id?: string;
+      transaction_valid_start?: string;
+      nonce?: number;
+    };
+  };
 };
+
+function chunkKey(message: MirrorTopicMessage): string | undefined {
+  const info = message.chunk_info;
+  const total = info?.total ?? 1;
+  if (!info || total <= 1) {
+    return undefined;
+  }
+  const id = info.initial_transaction_id ?? {};
+  return `${id.account_id ?? ""}@${id.transaction_valid_start ?? ""}/${id.nonce ?? 0}`;
+}
+
+/** Join chunked HCS messages so a certificate posted in parts can be read as one record. */
+export function assembleTopicMessages(messages: MirrorTopicMessage[]): MirrorTopicMessage[] {
+  const assembled: MirrorTopicMessage[] = [];
+  const pending = new Map<string, MirrorTopicMessage[]>();
+
+  for (const message of messages) {
+    const key = chunkKey(message);
+    if (!key) {
+      assembled.push(message);
+      continue;
+    }
+    const group = pending.get(key) ?? [];
+    group.push(message);
+    pending.set(key, group);
+    const total = message.chunk_info?.total ?? group.length;
+    if (group.length < total) {
+      continue;
+    }
+    const ordered = [...group].sort(
+      (a, b) => (a.chunk_info?.number ?? 0) - (b.chunk_info?.number ?? 0),
+    );
+    const complete = ordered.length === total && ordered.every((part, index) => (part.chunk_info?.number ?? 0) === index + 1);
+    if (!complete) {
+      continue;
+    }
+    const first = ordered[0];
+    assembled.push({
+      sequence_number: first.sequence_number,
+      consensus_timestamp: first.consensus_timestamp,
+      message: Buffer.concat(ordered.map((part) => Buffer.from(part.message, "base64"))).toString("base64"),
+      topic_id: first.topic_id,
+    });
+    pending.delete(key);
+  }
+
+  return assembled;
+}
 
 /** Fetch all messages on an HCS topic from the testnet mirror node, oldest first. */
 export async function listTopicMessages(topicId: string): Promise<MirrorTopicMessage[]> {
@@ -111,7 +168,7 @@ export async function listTopicMessages(topicId: string): Promise<MirrorTopicMes
     }
   }
 
-  return messages;
+  return assembleTopicMessages(messages);
 }
 
 /** Find a recent successful HBAR transfer from debitAccount to creditAccount for the exact amount. */

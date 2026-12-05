@@ -14,7 +14,8 @@
     "demo-target": "tsx src/scripts/demo-target.ts",
     "top-up": "tsx src/scripts/top-up.ts",
     "test:payments": "tsx src/scripts/test-payments.ts",
-    "test:report": "tsx src/scripts/test-report.ts"
+    "test:report": "tsx src/scripts/test-report.ts",
+    "test:chunks": "tsx src/scripts/test-chunks.ts"
   },
   "engines": {
     "node": ">=20"
