@@ -5,6 +5,14 @@ import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import type { AccountId, PrivateKey } from "@hiero-ledger/sdk";
 import { HBAR_ASSET, MAX_TARGET_PAY_TINYBARS, NETWORK, tinybarsToHbarString } from "./constants";
 import { hashscanTransactionUrl } from "./hashscan";
+import {
+  appendPaymentRecord,
+  confirmOutgoingPayment,
+  findExistingOutgoingPayment,
+  isNetworkOrTimeoutError,
+  newPaymentIntentId,
+  recordPaymentUpdate,
+} from "./payments";
 import { hasMargin } from "./treasury";
 
 export type PaymentStatus = "none" | "paid" | "unknown";
@@ -27,6 +35,27 @@ export type TargetProbeResult = {
   body?: unknown;
   error?: string;
 };
+
+
+function parsePayTo(paymentRequired: unknown): string | undefined {
+  if (!paymentRequired || typeof paymentRequired !== "object") {
+    return undefined;
+  }
+  const accepts = (paymentRequired as { accepts?: Array<Record<string, unknown>> }).accepts;
+  const first = accepts?.[0];
+  if (!first) {
+    return undefined;
+  }
+  if (typeof first.payTo === "string" && first.payTo.trim()) {
+    return first.payTo.trim();
+  }
+  const extra = first.extra;
+  if (extra && typeof extra === "object" && typeof (extra as { payTo?: string }).payTo === "string") {
+    const payTo = (extra as { payTo: string }).payTo.trim();
+    return payTo || undefined;
+  }
+  return undefined;
+}
 
 function parseAskedAmount(paymentRequired: unknown): bigint | undefined {
   if (!paymentRequired || typeof paymentRequired !== "object") {
@@ -161,6 +190,44 @@ export async function probeTarget(options: {
     });
   }
 
+  const payTo = parsePayTo(paymentRequired);
+  const debitAccount = options.operatorId.toString();
+
+  if (payTo) {
+    const existingTx = await findExistingOutgoingPayment({
+      debitAccount,
+      creditAccount: payTo,
+      amountTinybars: asked,
+    });
+    if (existingTx) {
+      return finish({
+        ...askedFields,
+        reached: true,
+        charged: true,
+        refused: false,
+        paymentStatus: "paid",
+        paidTinybars: asked.toString(),
+        paidHbar: tinybarsToHbarString(asked),
+        paymentTxId: existingTx,
+        paymentHashscan: hashscanTransactionUrl(existingTx),
+        error: "A matching outgoing payment was already found on the mirror node, so Moven did not pay again.",
+      });
+    }
+  }
+
+  const intentId = newPaymentIntentId();
+  if (payTo) {
+    await appendPaymentRecord({
+      id: intentId,
+      createdAt: new Date().toISOString(),
+      url,
+      debitAccount,
+      creditAccount: payTo,
+      amountTinybars: asked.toString(),
+      status: "pending",
+    });
+  }
+
   try {
     const paymentPayload = await httpClient.createPaymentPayload(paymentRequired);
     const paymentHeaders = httpClient.encodePaymentSignatureHeader(paymentPayload);
@@ -170,12 +237,54 @@ export async function probeTarget(options: {
       body: JSON.stringify({ source: "moven" }),
     });
   } catch (error) {
+    if (isNetworkOrTimeoutError(error)) {
+      const found = payTo
+        ? await confirmOutgoingPayment({
+            debitAccount,
+            creditAccount: payTo,
+            amountTinybars: asked,
+          })
+        : undefined;
+      if (found) {
+        if (payTo) {
+          await recordPaymentUpdate(intentId, { status: "paid", transactionId: found });
+        }
+        return finish({
+          ...askedFields,
+          reached: true,
+          charged: true,
+          refused: false,
+          paymentStatus: "paid",
+          paidTinybars: asked.toString(),
+          paidHbar: tinybarsToHbarString(asked),
+          paymentTxId: found,
+          paymentHashscan: hashscanTransactionUrl(found),
+          error: "The paid HTTP request failed, but the transfer was confirmed on the mirror node.",
+        });
+      }
+      if (payTo) {
+        await recordPaymentUpdate(intentId, { status: "unknown" });
+      }
+      return finish({
+        ...askedFields,
+        reached: true,
+        charged: true,
+        refused: false,
+        paymentStatus: "unknown",
+        error:
+          "Payment status is unknown because the request timed out or the network failed. Moven did not treat this as a failed payment, and will not send a second payment until the mirror node is checked.",
+      });
+    }
     const message = error instanceof Error ? error.message : "Failed to pay the target endpoint.";
+    if (payTo) {
+      await recordPaymentUpdate(intentId, { status: "failed" });
+    }
     return finish({
       ...askedFields,
       reached: true,
       charged: true,
       refused: true,
+      paymentStatus: "none",
       refuseReason: message,
       error: message,
     });
@@ -192,16 +301,24 @@ export async function probeTarget(options: {
     // Some endpoints may not return a settlement header.
   }
 
+  if (payTo) {
+    await recordPaymentUpdate(intentId, {
+      status: paymentTxId || response.ok ? "paid" : "unknown",
+      transactionId: paymentTxId,
+    });
+  }
+
   if (!response.ok) {
     return finish({
       ...askedFields,
       reached: true,
       charged: true,
       refused: true,
+      paymentStatus: paymentTxId ? "paid" : "unknown",
       refuseReason: `The target returned HTTP ${response.status} after payment.`,
       status: response.status,
-      paidTinybars: asked.toString(),
-      paidHbar: tinybarsToHbarString(asked),
+      paidTinybars: paymentTxId ? asked.toString() : undefined,
+      paidHbar: paymentTxId ? tinybarsToHbarString(asked) : undefined,
       paymentTxId,
       paymentHashscan: paymentTxId ? hashscanTransactionUrl(paymentTxId) : undefined,
       body,
@@ -213,6 +330,7 @@ export async function probeTarget(options: {
     reached: true,
     charged: true,
     refused: false,
+    paymentStatus: "paid",
     status: response.status,
     paidTinybars: asked.toString(),
     paidHbar: tinybarsToHbarString(asked),

@@ -9,6 +9,7 @@ dist/
 
 # Local topic id and other runtime data
 data/*.json
+data/*.jsonl
 
 # Logs and OS files
 npm-debug.log*

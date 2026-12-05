@@ -36,6 +36,7 @@ export const DEFAULT_PROBE_URL = "http://localhost:3000/probe";
 export const DEFAULT_DEMO_TARGET_URL = "http://localhost:3011/resource";
 export const TOPIC_FILE = "data/topic.json";
 export const LEDGER_FILE = "data/ledger.json";
+export const PAYMENTS_FILE = "data/payments.jsonl";
 
 export function hbarToTinybars(hbar: number): bigint {
   return BigInt(Math.round(hbar * Number(TINYBARS_PER_HBAR)));

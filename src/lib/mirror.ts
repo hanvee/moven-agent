@@ -102,3 +102,22 @@ export async function listTopicMessages(topicId: string): Promise<MirrorTopicMes
 
   return messages;
 }
+
+/** Find a recent successful HBAR transfer from debitAccount to creditAccount for the exact amount. */
+export async function findOutgoingHbarTransfer(options: {
+  debitAccount: string;
+  creditAccount: string;
+  amountTinybars: bigint;
+  attempts?: number;
+  delayMs?: number;
+  maxAgeSeconds?: number;
+}): Promise<string | undefined> {
+  return findIncomingHbarTransfer({
+    creditAccount: options.creditAccount,
+    debitAccount: options.debitAccount,
+    amountTinybars: options.amountTinybars,
+    attempts: options.attempts,
+    delayMs: options.delayMs,
+    maxAgeSeconds: options.maxAgeSeconds,
+  });
+}
