@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from "@x402/core/http";
 import { HTTPFacilitatorClient } from "@x402/core/server";
@@ -15,6 +18,7 @@ import { recordProbe } from "./lib/ledger";
 import { writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
+import { buildDashboardData } from "./lib/dashboard";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
 
@@ -77,6 +81,28 @@ async function main() {
       priceHbar: treasury.priceHbar,
       balanceHbar: treasury.balanceHbar,
     });
+  });
+
+  const dashboardPage = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "index.html");
+
+  app.get("/api/dashboard", async (_req, res) => {
+    try {
+      const treasury = await getTreasuryState(hederaClient, config.operatorId);
+      const data = await buildDashboardData({
+        operatorId: config.operatorId.toString(),
+        topicId,
+        treasury,
+      });
+      res.set("Cache-Control", "no-store");
+      res.json(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The dashboard could not be loaded.";
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.get("/", async (_req, res) => {
+    res.type("html").send(await readFile(dashboardPage, "utf8"));
   });
 
   app.use(async (req, res, next) => {
@@ -214,6 +240,7 @@ async function main() {
 
   app.listen(config.port, () => {
     console.log(`Moven listening on http://localhost:${config.port}`);
+    console.log(`Dashboard: http://localhost:${config.port}/`);
     console.log(`Paid endpoint: POST /probe on ${NETWORK}`);
     console.log(`Facilitator: ${config.facilitatorUrl}`);
     if (feePayer) {
