@@ -9,7 +9,7 @@ export type ProbePnl = {
 };
 
 export function aiCostNote(aiCostHbar: number): string {
-  return aiCostHbar === 0 ? "Gemini free tier, no HBAR charged" : "Set by AI_COST_HBAR";
+  return aiCostHbar === 0 ? "free AI tier, no HBAR charged" : "Set by AI_COST_HBAR";
 }
 
 export function buildProbePnl(options: {
