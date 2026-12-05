@@ -40,6 +40,7 @@
  *       incomplete: false,                                 // true: income or cost record missing
  *       income: 10 | null,                                 // null renders "Not recorded"
  *       cost: 0.0777 | null,
+ *       trustScore: 7.3 | null,                            // number out of 10, one decimal; null on incomplete rows, renders "Not scored"
  *       hashscanUrl: "https://hashscan.io/testnet/transaction/1796449263.988134464"
  *     }
  *   ],
@@ -57,6 +58,14 @@
  * the Income total only while all certified rows are younger than 72 hours.
  *
  * TICKER: the 8 newest non-incomplete certificates, derived from state.certificates.
+ * After the verdict it shows the trust score as "7.3/10" (omitted if null).
+ *
+ * TRUST SCORE
+ * A number out of 10 with one decimal, or null (renders "Not scored").
+ * Bands: 8.0 and above is strong (--pass #43CC85), 5.0 to 7.9 is mid (--amber #F2A93B),
+ * under 5 is weak (--fail #FF7468). The number, the /10 label and the 10-segment
+ * meter all carry the value, so colour is never the only signal.
+ * Localhost target URLs are shown like any other URL, with no special styling.
  */
 
 (function () {
@@ -256,7 +265,7 @@
   /* ---------- ticker ---------- */
   function renderTicker(state) {
     var items = state.certificates.filter(function (c) { return !c.incomplete; }).slice(0, TICKER_ITEMS);
-    var key = items.map(function (c) { return c.seq; }).join(",");
+    var key = items.map(function (c) { return c.seq + ":" + normaliseTrust(c.trustScore); }).join(",");
     if (key === tickerKey) return;           // do not rebuild (and restart the animation) when nothing is new
     tickerKey = key;
     var ul = $("ticker"); ul.textContent = "";
@@ -272,10 +281,61 @@
         var pass = c.verdict === "pass";
         var v = el("span", "t-v " + (pass ? "pass" : "fail")); v.appendChild(icon(pass ? "i-check" : "i-x")); v.appendChild(document.createTextNode(pass ? "Pass" : "Fail"));
         a.appendChild(v);
+        var score = normaliseTrust(c.trustScore);
+        if (score != null) {
+          a.appendChild(el("span", "t-score " + trustBand(score), score.toFixed(1) + "/10"));
+        }
         a.appendChild(el("span", "t-amt", c.income == null ? "" : "+" + fmt(c.income, 4)));
         li.appendChild(a); ul.appendChild(li);
       });
     });
+  }
+
+  /* ---------- trust score ---------- */
+  /* Scores are out of 10. If a value is clearly on a 0-100 scale, bring it to 0-10. */
+  function normaliseTrust(score) {
+    if (score == null || score === "") return null;
+    var n = Number(score);
+    if (!isFinite(n)) return null;
+    if (n > 10 && n <= 100) n = n / 10;
+    n = Math.max(0, Math.min(10, n));
+    return Math.round(n * 10) / 10;
+  }
+  /* 8.0+ strong, 5.0 to 7.9 mid, under 5 weak. */
+  function trustBand(score) {
+    if (score >= 8) return "strong";
+    if (score >= 5) return "mid";
+    return "weak";
+  }
+  function trustLabel(band) { return band === "strong" ? "strong" : band === "mid" ? "mid" : "weak"; }
+  function trustCell(score) {
+    var td = el("td", "c-trust");
+    td.setAttribute("data-label", "Trust");
+    var n = normaliseTrust(score);
+    if (n == null) {
+      td.appendChild(el("span", "trust trust--na", "Not scored"));
+      return td;
+    }
+    var band = trustBand(n);
+    var wrap = el("div", "trust trust--" + band);
+    wrap.setAttribute("title", n.toFixed(1) + " out of 10, " + trustLabel(band));
+    wrap.appendChild(el("span", "sr", n.toFixed(1) + " out of 10, " + trustLabel(band)));
+    var val = el("span", "trust__value"); val.setAttribute("aria-hidden", "true");
+    val.appendChild(el("span", "trust__num", n.toFixed(1)));
+    val.appendChild(el("span", "trust__of", "/10"));
+    wrap.appendChild(val);
+    var meter = el("span", "trust__meter");
+    meter.setAttribute("aria-hidden", "true");
+    var filled = Math.max(0, Math.min(10, n));
+    for (var i = 0; i < 10; i++) {
+      var part = Math.max(0, Math.min(1, filled - i));
+      var seg = el("i", "trust__seg" + (part >= 1 ? " is-full" : part > 0 ? " is-part" : ""));
+      if (part > 0 && part < 1) seg.style.setProperty("--part", (part * 100) + "%");
+      meter.appendChild(seg);
+    }
+    wrap.appendChild(meter);
+    td.appendChild(wrap);
+    return td;
   }
 
   /* ---------- certificates table ---------- */
@@ -309,6 +369,7 @@
         tdLink.appendChild(a);
       }
       tr.appendChild(tdTime); tr.appendChild(tdUrl); tr.appendChild(tdV);
+      tr.appendChild(trustCell(c.trustScore));
       tr.appendChild(money(c.income, "c-num c-income", "Income")); tr.appendChild(money(c.cost, "c-num c-cost", "Cost")); tr.appendChild(tdLink);
       tb.appendChild(tr);
     });

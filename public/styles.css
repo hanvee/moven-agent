@@ -168,11 +168,33 @@ html.is-paused .priceline b { color: var(--muted); }
 .th-sub { display: block; font-weight: 400; }
 .ct td { padding: 13px 24px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ct tbody tr:hover td { background: #16171B; }
-.c-time { width: 200px; } .c-ver { width: 230px; } .c-num { width: 130px; text-align: right !important; } .c-link { width: 100px; }
+.c-time { width: 188px; } .c-ver { width: 140px; } .c-trust { width: 136px; } .c-num { width: 120px; text-align: right !important; } .c-link { width: 92px; }
 .tl { display: block; font-weight: 600; } .tu { display: block; color: var(--muted); font-size: 14px; }
 .url { font-family: var(--mono); font-size: 14.5px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); }
 .num { font-family: var(--mono); font-size: 14.5px; white-space: nowrap; text-align: right; }
 .num--missing { font-family: var(--font); font-style: italic; font-size: 14px; color: var(--muted); }
+
+/* Trust score: number is the signal, the 10-segment meter and the /10 label back it up so colour is never the only cue. */
+.ct th.c-trust, .ct td.c-trust { padding-left: 12px; padding-right: 16px; }
+.trust { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.trust__value { display: inline-flex; align-items: baseline; }
+.trust__num { font-family: var(--mono); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; }
+.trust__of { display: none; font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--muted); } /* shown on mobile; the desktop header already says Out of 10 */
+.trust__meter { display: inline-flex; gap: 2px; height: 10px; flex: none; }
+.trust__seg { display: block; width: 5px; height: 10px; border-radius: 1px; background: #2E3036; position: relative; overflow: hidden; }
+.trust__seg.is-part::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--part); }
+.trust--strong .trust__num { color: var(--pass); }
+.trust--mid .trust__num { color: var(--amber); }
+.trust--weak .trust__num { color: var(--fail); }
+.trust--strong .trust__seg.is-full, .trust--strong .trust__seg.is-part::after { background: var(--pass); }
+.trust--mid .trust__seg.is-full, .trust--mid .trust__seg.is-part::after { background: var(--amber); }
+.trust--weak .trust__seg.is-full, .trust--weak .trust__seg.is-part::after { background: var(--fail); }
+.trust--na { font-family: var(--font); font-style: italic; font-size: 14px; color: var(--muted); }
+.t-score { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+.t-score.strong { color: var(--pass); }
+.t-score.mid { color: var(--amber); }
+.t-score.weak { color: var(--fail); }
+tr.is-incomplete .trust--na { color: var(--muted); }
 .pill { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; padding: 2px 10px 2px 8px; border-radius: 6px; }
 .pill .ico { width: 14px; height: 14px; }
 .pill--pass { background: var(--pass-bg); color: var(--pass); } .pill--fail { background: var(--fail-bg); color: var(--fail); }
@@ -207,7 +229,9 @@ tr.is-incomplete:hover td { background-color: transparent; }
   .ct th, .ct td { padding-left: 12px; padding-right: 12px; }
   .ct th:first-child, .ct td:first-child { padding-left: 16px; }
   .ct th:last-child, .ct td:last-child { padding-right: 16px; }
-  .c-time { width: 172px; } .c-ver { width: 104px; } .c-num { width: 92px; } .c-link { width: 72px; }
+  .c-time { width: 150px; } .c-ver { width: 90px; } .c-trust { width: 88px; } .c-num { width: 84px; } .c-link { width: 64px; }
+  .trust { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .ct th.c-trust, .ct td.c-trust { padding-left: 10px; padding-right: 10px; }
   .tl, .tu { white-space: nowrap; }
   .url { white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
   .vcell { flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -260,12 +284,17 @@ tr.is-incomplete:hover td { background-color: transparent; }
   .tcard { background: transparent; border: 0; overflow: visible; }
   .thd { padding: 8px 0 12px; }
   .ct, .ct tbody, .ct tr, .ct td { display: block; width: 100%; }
-  .ct thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .ct tbody tr { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; padding: 14px 16px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; grid-template-areas: "ver ver ver time time time" "url url url url url url" "inc inc cost cost link link"; align-items: end; }
+  .ct thead { display: none; }
+  .ct tbody tr { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; padding: 14px 16px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; grid-template-areas: "ver ver ver time time time" "score score score time time time" "url url url url url url" "inc inc cost cost link link"; align-items: start; }
   .ct td { padding: 0; border: 0; }
   .ct tbody tr:hover td { background: transparent; }
   .ct td.c-ver { grid-area: ver; width: auto; align-self: start; }
+  .ct td.c-trust { grid-area: score; width: auto; padding: 0; align-self: start; }
   .ct td.c-time { grid-area: time; width: auto; text-align: right; white-space: nowrap; }
+  .trust { flex-direction: row; align-items: center; gap: 6px; flex-wrap: wrap; white-space: normal; min-width: 0; }
+  .trust__num { font-size: 18px; }
+  .trust__of { display: inline; }
+  .ct td.c-trust, .ct, .tcard { min-width: 0; }
   .ct td.c-url { grid-area: url; width: auto; margin: 12px 0; padding: 12px 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
   .ct td.c-num { width: auto; text-align: left !important; }
   .ct td.c-num::before { content: attr(data-label); display: block; font-family: var(--font); font-size: 14px; color: var(--muted); }
