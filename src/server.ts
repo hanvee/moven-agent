@@ -117,6 +117,15 @@ export async function createMovenApp() {
     }
   });
 
+  // Pretty report URL. The page itself is static; this just serves it so /report/21 works locally.
+  app.get("/report/:seq", (req, res, next) => {
+    if (!/^\d+$/.test(req.params.seq)) {
+      next();
+      return;
+    }
+    res.sendFile(join(publicDir, "report.html"));
+  });
+
   app.use(express.static(publicDir));
 
   app.use(async (req, res, next) => {

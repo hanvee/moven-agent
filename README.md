@@ -13,6 +13,7 @@ Built for ETHGlobal Agentic Markets. Everything runs on Hedera **testnet**, so a
 ## Live links
 
 - Dashboard: https://moven-agent.vercel.app
+- A readable report for one certificate, for example: https://moven-agent.vercel.app/report/21
 - Demo agent (the agent Moven tests): https://moven-demo-target.vercel.app/resource
 - Certificates and P&L on HashScan: [HCS topic 0.0.11724457](https://hashscan.io/testnet/topic/0.0.11724457)
 
@@ -45,7 +46,7 @@ In short:
 2. Moven calls the target agent. The agent asks for payment, and Moven pays it.
 3. Moven writes the report (four checks, a score out of 10, and fixes).
 4. Moven posts the certificate to HCS. It holds the payment links, the report and the P&L.
-5. The dashboard reads the certificates from HCS and shows the totals.
+5. The dashboard reads the certificates from HCS and shows the totals. Each row opens a readable report with the score, the checks and the payment links.
 
 ## Economic model
 
@@ -151,11 +152,11 @@ PROBE_URL=https://moven-agent.vercel.app/probe TARGET_URL=https://moven-demo-tar
 ## Project structure
 
 ```
-src/server.ts          Moven server: /probe, /api/state, /health
+src/server.ts          Moven server: /probe, /api/state, /health, /report/:seq
 src/scripts/           demo agent, pay-probe, doctor, setup scripts, tests
 src/lib/               payments, treasury rules, reports, HCS certificates
 src/vercel-entry.ts    entry point for Vercel
-public/                dashboard (HTML, CSS, JS)
+public/                dashboard and report pages (HTML, CSS, JS)
 .env.example           all settings with comments
 ```
 

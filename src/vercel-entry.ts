@@ -17,7 +17,7 @@ ready.catch((error: unknown) => {
 
 const app = express();
 app.set("trust proxy", true);
-// Vercel serves public/ from its CDN but sends "/" to the function, so the dashboard page is fetched from the CDN copy.
+// Vercel serves public/ from its CDN but sends "/" and pretty routes to the function, so those pages are fetched from the CDN copy.
 if (role === "moven") {
   app.get("/", async (req, res) => {
     try {
@@ -25,6 +25,18 @@ if (role === "moven") {
       res.status(page.status).type("html").send(await page.text());
     } catch {
       res.redirect(302, "/index.html");
+    }
+  });
+  app.get("/report/:seq", async (req, res) => {
+    if (!/^\d+$/.test(String(req.params.seq))) {
+      res.redirect(302, "/");
+      return;
+    }
+    try {
+      const page = await fetch(`https://${req.get("host")}/report.html`, { signal: AbortSignal.timeout(10_000) });
+      res.status(page.status).type("html").send(await page.text());
+    } catch {
+      res.redirect(302, `/report.html?seq=${encodeURIComponent(String(req.params.seq))}`);
     }
   });
 }
