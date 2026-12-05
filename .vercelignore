@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+data/*.json
+data/*.jsonl
+node_modules
+Untitled
+.vercel
