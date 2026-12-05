@@ -2,7 +2,9 @@ import { tinybarsToHbarString } from "./constants";
 import type { TargetProbeResult } from "./target";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_TIMEOUT_MS = 20_000;
+const GEMINI_TIMEOUT_MS = 45_000;
+const GEMINI_ATTEMPTS = 2;
+const GEMINI_RETRY_MS = 1_000;
 
 export const QUALITY_CHECK_IDS = ["correctness", "completeness", "speed", "value"] as const;
 export type QualityCheckId = (typeof QUALITY_CHECK_IDS)[number];
@@ -280,11 +282,10 @@ function parseFixes(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) {
     return undefined;
   }
-  const fixes = raw
+  return raw
     .map((item) => trimText(item, 200))
     .filter((item): item is string => Boolean(item))
     .slice(0, 6);
-  return fixes.length > 0 ? fixes : undefined;
 }
 
 function parseQualityReport(content: string, latencyMs: number): Omit<ProbeReport, "provider"> | undefined {
@@ -343,6 +344,21 @@ const REPORT_SCHEMA = {
   },
   required: ["result", "summary", "trustScore", "checks", "fixes"],
 };
+
+function isRetryableGeminiFailure(status: number | undefined, error: unknown): boolean {
+  if (status === 429 || status === 500 || status === 503) {
+    return true;
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const name = "name" in error ? String(error.name) : "";
+  return name === "TimeoutError" || name === "AbortError" || name === "TypeError";
+}
+
+async function delay(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function geminiReport(target: TargetProbeResult, ai: AiConfig): Promise<ProbeReport | undefined> {
   if (!ai.apiKey) {
@@ -411,11 +427,13 @@ async function geminiReport(target: TargetProbeResult, ai: AiConfig): Promise<Pr
   });
 
   if (!response.ok) {
+    console.warn(`Gemini report failed (HTTP ${response.status}); using a rule-based report.`);
     return undefined;
   }
 
   const parsed = parseQualityReport(geminiText(await response.json()) ?? "", target.latencyMs);
   if (!parsed) {
+    console.warn("Gemini report was invalid; using a rule-based report.");
     return undefined;
   }
 
@@ -428,11 +446,33 @@ export async function writeProbeReport(target: TargetProbeResult, ai: AiConfig):
     return fallback;
   }
 
-  try {
-    return (await geminiReport(target, ai)) ?? fallback;
-  } catch {
-    return fallback;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= GEMINI_ATTEMPTS; attempt++) {
+    try {
+      const report = await geminiReport(target, ai);
+      if (report) {
+        return report;
+      }
+    } catch (error) {
+      lastError = error;
+      if (attempt < GEMINI_ATTEMPTS && isRetryableGeminiFailure(undefined, error)) {
+        console.warn(`Gemini report failed (${error instanceof Error ? error.name : "error"}); retrying.`);
+        await delay(GEMINI_RETRY_MS);
+        continue;
+      }
+      const name = error instanceof Error ? error.name : "error";
+      console.warn(`Gemini report failed (${name}); using a rule-based report.`);
+      return fallback;
+    }
+    if (attempt < GEMINI_ATTEMPTS) {
+      await delay(GEMINI_RETRY_MS);
+    }
   }
+  if (lastError) {
+    const name = lastError instanceof Error ? lastError.name : "error";
+    console.warn(`Gemini report failed (${name}); using a rule-based report.`);
+  }
+  return fallback;
 }
 
 export function checkLabel(id: QualityCheckId): string {
