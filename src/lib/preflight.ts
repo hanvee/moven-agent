@@ -61,6 +61,8 @@ export function envFileIssues(text: string, env: Env = process.env): Issue[] {
 export type EnvironmentOptions = {
   /** The demo target only receives payment, so it needs no operator account. Default true. */
   requireOperator?: boolean;
+  /** The demo target writes no reports, so it skips the AI key warnings. Default true. */
+  checkAi?: boolean;
 };
 
 export function environmentIssues(env: Env = process.env, options: EnvironmentOptions = {}): Issue[] {
@@ -121,6 +123,9 @@ export function environmentIssues(env: Env = process.env, options: EnvironmentOp
     }
   }
 
+  if (options.checkAi === false) {
+    return issues;
+  }
   const provider = clean(env.AI_PROVIDER).toLowerCase();
   if (provider && !KNOWN_PROVIDERS.includes(provider)) {
     warn(`AI_PROVIDER is not recognised. Use groq, gemini, or rules. The default order is used instead.`);

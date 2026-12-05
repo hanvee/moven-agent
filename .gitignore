@@ -14,3 +14,9 @@ data/*.jsonl
 # Logs and OS files
 npm-debug.log*
 .DS_Store
+
+# Vercel CLI link
+.vercel
+
+# Vercel bundle, built by npm run build:vercel before deploying
+/app.mjs

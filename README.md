@@ -50,6 +50,30 @@ When something is slow or down, Moven keeps going:
 
 Run all tests with `npm test`.
 
+## Hosting it
+
+The live demo runs on Vercel as two projects built from this code:
+
+- Moven: https://moven-agent.vercel.app (dashboard, `/api/state`, `/health`, paid `POST /probe`)
+- Demo target: https://moven-demo-target.vercel.app/resource (charges 1 HBAR)
+
+To deploy your own copy with the Vercel CLI:
+
+1. Run `npm run build:vercel`. It bundles `src/vercel-entry.ts` into `app.mjs`, which Vercel serves as an Express function. `public/` is served by Vercel's CDN.
+2. Moven project variables: `OPERATOR_ID`, `OPERATOR_KEY`, `HCS_TOPIC_ID`, `GROQ_API_KEY`, `AI_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-120b`, and optionally `GEMINI_API_KEY`.
+3. Demo target project variables: `MOVEN_ROLE=demo-target` and `DEMO_PAY_TO` (the account that receives its 1 HBAR). It needs no keys.
+4. Run `vercel deploy --prod` in each linked project.
+
+Set variables in Vercel, not in the repo. On Vercel, `data/` files go to `/tmp` and do not persist, so the local payment log resets. The dashboard still reads every certificate from the HCS topic. Local `npm run dev` and `npm run demo-target` work as before.
+
+To run `pay-probe` from your machine against the hosted copy:
+
+```
+PROBE_URL=https://moven-agent.vercel.app/probe TARGET_URL=https://moven-demo-target.vercel.app/resource npm run pay-probe
+```
+
+An unpaid `POST` to `/probe` returns HTTP 402. That is a free way to check a deploy.
+
 ## Dashboard
 
 Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (fee in, payouts, AI cost, and kept margin), and recent certificates from the HCS topic. Each certificate row shows a trust score out of 10. Older certificates without a score show "Not scored". The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its fee in or payout record, it is listed as incomplete and left out of the totals.

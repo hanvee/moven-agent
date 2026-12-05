@@ -13,9 +13,12 @@ import {
   newPaymentIntentId,
   recordPaymentUpdate,
 } from "./payments";
+import { sleep } from "./retry";
 import { hasMargin } from "./treasury";
+import { warmUrl } from "./warmup";
 
-const TARGET_REQUEST_TIMEOUT_MS = 20_000;
+const TARGET_REQUEST_TIMEOUT_MS = 12_000;
+const TARGET_FIRST_ATTEMPTS = 2;
 const TARGET_PAID_REQUEST_TIMEOUT_MS = 30_000;
 
 export type PaymentStatus = "none" | "paid" | "unknown";
@@ -88,6 +91,40 @@ export function assertHttpUrl(raw: string): string {
   return parsed.toString();
 }
 
+/**
+ * The first, unpaid request to a target. A cold host can time out or answer 5xx once, so it is tried twice.
+ * Nothing is paid here. Moven pays only after a valid 402 comes back.
+ */
+export async function firstTargetRequest(
+  url: string,
+  options: { attempts?: number; timeoutMs?: number; delayMs?: number; fetchFn?: typeof fetch } = {},
+): Promise<Response> {
+  const attempts = Math.max(1, options.attempts ?? TARGET_FIRST_ATTEMPTS);
+  const fetchFn = options.fetchFn ?? fetch;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const response = await fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "moven" }),
+        signal: AbortSignal.timeout(options.timeoutMs ?? TARGET_REQUEST_TIMEOUT_MS),
+      });
+      if (response.status < 500 || attempt === attempts) {
+        return response;
+      }
+      await response.body?.cancel().catch(() => undefined);
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) {
+        throw error;
+      }
+    }
+    await sleep((options.delayMs ?? 1_000) * attempt);
+  }
+  throw lastError instanceof Error ? lastError : new Error("The target endpoint could not be reached.");
+}
+
 export async function probeTarget(options: {
   url: string;
   operatorId: AccountId;
@@ -122,12 +159,8 @@ export async function probeTarget(options: {
 
   let response: Response;
   try {
-    response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source: "moven" }),
-      signal: AbortSignal.timeout(TARGET_REQUEST_TIMEOUT_MS),
-    });
+    await warmUrl(url, { timeoutMs: 10_000 });
+    response = await firstTargetRequest(url);
   } catch (error) {
     const message = error instanceof Error ? error.message : "The target endpoint could not be reached.";
     return finish({ reached: false, error: message });
@@ -139,7 +172,10 @@ export async function probeTarget(options: {
       reached: true,
       charged: false,
       refused: true,
-      refuseReason: "The target did not require an x402 payment.",
+      refuseReason:
+        response.status >= 500
+          ? `The target returned HTTP ${response.status} before any payment, so Moven did not pay it.`
+          : "The target did not require an x402 payment.",
       status: response.status,
       body,
     });

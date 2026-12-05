@@ -7,7 +7,10 @@ import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
 import { certificateFailed, submitCertificateSafe, type CertificateSubmitResult } from "../lib/hcs";
 import { DEFAULT_DEMO_TARGET_PORT } from "../lib/constants";
 import { loadDemoTargetPort } from "../lib/env";
-import { assertHttpUrl } from "../lib/target";
+import { assertHttpUrl, firstTargetRequest, probeTarget } from "../lib/target";
+import { FALLBACK_SUPPORTED, ResilientFacilitatorClient } from "../lib/facilitator";
+import { healthUrlFor, warmHosts, warmUrl } from "../lib/warmup";
+import { AccountId, PrivateKey } from "@hiero-ledger/sdk";
 import { withLastGood } from "../lib/last-good";
 import { environmentIssues, envFileIssues } from "../lib/preflight";
 import { listenOrExplain } from "../lib/listen";
@@ -50,6 +53,116 @@ function testHostedDemoTarget() {
     }
   }
   console.log("hosted demo target: ok");
+}
+
+async function testColdStartAndWarmup() {
+  // Facilitator /supported hangs: answer from the defaults quickly, then from the last good answer.
+  const hanging = new ResilientFacilitatorClient(
+    { getSupported: () => new Promise(() => undefined), verify: async () => ({ isValid: true }), settle: async () => ({ success: true }) } as never,
+    { timeoutMs: 40 },
+  );
+  const started = Date.now();
+  const fallback = await hanging.getSupported();
+  assert(Date.now() - started < 1000, "a hanging /supported does not block");
+  assert(fallback === FALLBACK_SUPPORTED, "uses the Hedera defaults when nothing is cached");
+
+  let healthy = true;
+  const good = { kinds: [{ x402Version: 2, scheme: "exact", network: "hedera:testnet", extra: { feePayer: "0.0.1" } }], extensions: [], signers: {} };
+  const flaky = new ResilientFacilitatorClient(
+    {
+      getSupported: async () => {
+        if (!healthy) {
+          throw new Error("down");
+        }
+        return good;
+      },
+      verify: async () => ({ isValid: true }),
+      settle: async () => ({ success: true }),
+    } as never,
+    { timeoutMs: 40 },
+  );
+  assert((await flaky.getSupported()) === good, "returns the live answer");
+  healthy = false;
+  assert((await flaky.getSupported()) === good, "reuses the last good answer when the facilitator fails");
+  assert((await flaky.verify({} as never, {} as never)).isValid === true, "verify passes through");
+
+  // First target request: retry once on 5xx or network errors, never on 402 or 404.
+  const calls: string[] = [];
+  const scripted = (steps: Array<Response | Error>): typeof fetch => (async (_url: unknown, init?: RequestInit) => {
+    calls.push(String(init?.method));
+    const step = steps.shift();
+    if (step instanceof Error) {
+      throw step;
+    }
+    return step ?? new Response("", { status: 500 });
+  }) as typeof fetch;
+
+  let res = await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new Response("", { status: 503 }), new Response("{}", { status: 402 })]) });
+  assert(res.status === 402 && calls.length === 2, "503 then 402 is retried once");
+  calls.length = 0;
+  res = await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new TypeError("fetch failed"), new Response("{}", { status: 402 })]) });
+  assert(res.status === 402 && calls.length === 2, "a network error is retried once");
+  calls.length = 0;
+  res = await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new Response("{}", { status: 402 })]) });
+  assert(res.status === 402 && calls.length === 1, "402 is not retried");
+  calls.length = 0;
+  res = await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new Response("", { status: 404 })]) });
+  assert(res.status === 404 && calls.length === 1, "404 is not retried");
+  calls.length = 0;
+  res = await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new Response("", { status: 502 }), new Response("", { status: 502 })]) });
+  assert(res.status === 502 && calls.length === 2, "two 5xx answers stop after two tries");
+  let threw = false;
+  try {
+    await firstTargetRequest("http://t.test/r", { delayMs: 1, fetchFn: scripted([new TypeError("a"), new TypeError("b")]) });
+  } catch {
+    threw = true;
+  }
+  assert(threw, "two network errors give up");
+
+  // Warm-up never throws and only asks for /health once per host.
+  const warmCalls: string[] = [];
+  const warmFetch = (async (url: unknown) => {
+    warmCalls.push(String(url));
+    if (String(url).includes("down")) {
+      throw new TypeError("fetch failed");
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const warmed = await warmHosts(["https://a.test/probe", "https://a.test/other", "https://down.test/x", "not a url"], { fetchFn: warmFetch });
+  assert(warmed.length === 2 && warmCalls.length === 2, "one /health per host, bad urls skipped");
+  assert(warmed.find((item) => item.url.includes("a.test"))?.ok === true, "any HTTP answer counts as warm");
+  assert(warmed.find((item) => item.url.includes("down.test"))?.ok === false, "a dead host is reported, not thrown");
+  assert(healthUrlFor("https://a.test/probe") === "https://a.test/health", "health url");
+  assert((await warmUrl("https://down.test/", { fetchFn: warmFetch })).ok === false, "warmUrl never throws");
+
+  // A target that keeps answering 5xx is never paid.
+  const realFetch = globalThis.fetch;
+  const seen: Array<{ method?: string; paid: boolean }> = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    seen.push({ method: init?.method, paid: headers.has("payment-signature") || headers.has("x-payment") });
+    return new Response("bad gateway", { status: 502 });
+  }) as typeof fetch;
+  try {
+    const result = await probeTarget({
+      url: "http://cold.test/resource",
+      operatorId: AccountId.fromString("0.0.1001"),
+      operatorKey: PrivateKey.generateED25519(),
+      ourPriceTinybars: 1_000_000_000n,
+    });
+    assert(result.refused && !result.charged && result.status === 502, "a 5xx target is refused without charge");
+    assert(result.paymentStatus === undefined, "no payment state for an unpaid target");
+    assert(seen.every((item) => !item.paid), "no payment header was ever sent");
+    assert(seen.length === 3, "one warm-up GET and two unpaid POSTs");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // The demo target skips the AI key warnings.
+  const quiet = environmentIssues({ DEMO_PAY_TO: "0.0.2222" }, { requireOperator: false, checkAi: false });
+  assert(quiet.length === 0, "demo target prints no AI warning");
+  assert(environmentIssues({ OPERATOR_ID: "0.0.1", OPERATOR_KEY: "x" }).some((i) => i.message.includes("GROQ_API_KEY")), "Moven still warns about missing AI keys");
+  console.log("cold start and warm-up: ok");
 }
 
 async function testRetry() {
@@ -282,6 +395,7 @@ function testEnvChecks() {
 async function main() {
   testEnvChecks();
   testHostedDemoTarget();
+  await testColdStartAndWarmup();
   await testLastGood();
   await testSafeSubmit();
   await testRetry();

@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Express } from "express";
 import type { Server } from "node:http";
 
@@ -25,4 +27,13 @@ export function listenOrExplain(app: Express, port: number, envName: string): Pr
     });
     server.once("error", explain);
   });
+}
+
+/** True when this module is the script that was started (npm run dev), not imported by a host such as Vercel. */
+export function isDirectRun(moduleUrl: string): boolean {
+  if (process.env.VERCEL) {
+    return false;
+  }
+  const started = process.argv[1];
+  return Boolean(started) && resolve(started) === fileURLToPath(moduleUrl);
 }

@@ -1,5 +1,4 @@
 import express from "express";
-import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import {
@@ -9,12 +8,13 @@ import {
   NETWORK,
 } from "../lib/constants";
 import { loadDemoPayTo, loadDemoTargetPort, loadFacilitatorUrl } from "../lib/env";
-import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
-import { listenOrExplain } from "../lib/listen";
+import { createFacilitatorClient, resolveFeePayer } from "../lib/facilitator";
+import { isDirectRun, listenOrExplain } from "../lib/listen";
 import { assertStartupEnvironment } from "../lib/preflight";
 
-async function main() {
-  await assertStartupEnvironment(process.env, { requireOperator: false });
+/** Build the demo target app without listening, so a host such as Vercel can serve it. */
+export async function createDemoTargetApp() {
+  await assertStartupEnvironment(process.env, { requireOperator: false, checkAi: false });
   const facilitatorUrl = loadFacilitatorUrl();
   const payTo = loadDemoPayTo();
   if (!payTo) {
@@ -22,8 +22,8 @@ async function main() {
   }
 
   const port = loadDemoTargetPort();
-  const feePayer = await assertFacilitatorSupportsHedera(facilitatorUrl);
-  const facilitator = new HTTPFacilitatorClient({ url: facilitatorUrl });
+  const feePayer = await resolveFeePayer(facilitatorUrl);
+  const facilitator = createFacilitatorClient(facilitatorUrl);
   const resourceServer = new x402ResourceServer(facilitator).register(
     "hedera:*",
     new ExactHederaScheme(),
@@ -66,6 +66,11 @@ async function main() {
     });
   });
 
+  return { app, port, payTo, facilitatorUrl, feePayer };
+}
+
+async function main() {
+  const { app, port, payTo, facilitatorUrl, feePayer } = await createDemoTargetApp();
   await listenOrExplain(app, port, "DEMO_TARGET_PORT");
   console.log(`Demo target listening on http://localhost:${port}/resource`);
   console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
@@ -76,7 +81,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+if (isDirectRun(import.meta.url)) main().catch((error) => {
   const message = error instanceof Error ? error.message : "Failed to start the demo target.";
   console.error(message);
   process.exit(1);

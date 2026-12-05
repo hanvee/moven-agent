@@ -2,13 +2,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from "@x402/core/http";
-import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceServer } from "@x402/express";
 import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { HBAR_ASSET, NETWORK, PROBE_PRICE_TINYBARS, tinybarsToHbarString } from "./lib/constants";
 import { loadAiConfig, loadAiCostHbar, loadServerConfig, loadTopicId } from "./lib/env";
-import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
+import { createFacilitatorClient, resolveFeePayer } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
 import { findIncomingHbarTransfer } from "./lib/mirror";
 import { certificateFailed, submitCertificateSafe } from "./lib/hcs";
@@ -20,7 +19,7 @@ import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
 import { withLastGood } from "./lib/last-good";
 import { assertStartupEnvironment } from "./lib/preflight";
-import { listenOrExplain } from "./lib/listen";
+import { isDirectRun, listenOrExplain } from "./lib/listen";
 import { buildProbePnl } from "./lib/pnl";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
@@ -60,16 +59,17 @@ function incomingPayment(req: MovenRequest): { amountTinybars?: bigint; transact
   return { amountTinybars, transactionId };
 }
 
-async function main() {
+/** Build the Moven app without listening, so a host such as Vercel can serve it. */
+export async function createMovenApp() {
   await assertStartupEnvironment();
   const config = loadServerConfig();
   const topicId = await loadTopicId();
   const ai = loadAiConfig();
   const aiCostHbar = loadAiCostHbar();
-  const feePayer = await assertFacilitatorSupportsHedera(config.facilitatorUrl);
+  const feePayer = await resolveFeePayer(config.facilitatorUrl);
   const hederaClient = createTestnetClient(config.operatorId, config.operatorKey);
 
-  const facilitator = new HTTPFacilitatorClient({ url: config.facilitatorUrl });
+  const facilitator = createFacilitatorClient(config.facilitatorUrl);
   const resourceServer = new x402ResourceServer(facilitator).register(
     "hedera:*",
     new ExactHederaScheme(),
@@ -314,6 +314,11 @@ async function main() {
     }
   });
 
+  return { app, config, topicId, ai, feePayer };
+}
+
+async function main() {
+  const { app, config, topicId, ai, feePayer } = await createMovenApp();
   await listenOrExplain(app, config.port, "PORT");
   console.log(`Moven listening on http://localhost:${config.port}`);
   console.log(`Dashboard: http://localhost:${config.port}/`);
@@ -328,7 +333,7 @@ async function main() {
   console.log(`Reports: ${order.length > 0 ? `${order.join(", then ")}, then rules` : "rules"}`);
 }
 
-main().catch((error) => {
+if (isDirectRun(import.meta.url)) main().catch((error) => {
   const message = error instanceof Error ? error.message : "Failed to start the server.";
   console.error(message);
   process.exit(1);

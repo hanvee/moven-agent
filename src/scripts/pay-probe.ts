@@ -11,6 +11,7 @@ import {
 import { loadOperator, loadPayer, loadProbeUrl, loadTargetUrl } from "../lib/env";
 import { createTestnetClient, getHbarBalance } from "../lib/hedera";
 import { hashscanTransactionUrl } from "../lib/hashscan";
+import { warmHosts } from "../lib/warmup";
 
 function hasFlag(name: string): boolean {
   return process.argv.includes(name);
@@ -168,6 +169,13 @@ async function main() {
     console.log(`Target: ${targetUrl}`);
     console.log(`Payer balance: ${payerBefore.toString()}`);
     console.log(`Operator balance: ${operatorBefore.toString()}`);
+    if (process.env.PROBE_WARMUP?.trim() !== "0") {
+      console.log("Warming up Moven and the target (no payment)...");
+      const warmed = await warmHosts([url, targetUrl]);
+      for (const item of warmed) {
+        console.log(`   ${item.ok ? `HTTP ${item.status}` : "no answer"} from ${new URL(item.url).host} in ${item.ms} ms`);
+      }
+    }
     console.log(`1. POST ${url} (no payment)`);
 
     let response: Response;
