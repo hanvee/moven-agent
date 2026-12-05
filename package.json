@@ -19,7 +19,8 @@
     "test:hardening": "tsx src/scripts/test-hardening.ts",
     "doctor": "tsx src/scripts/doctor.ts",
     "test": "npm run test:payments && npm run test:report && npm run test:chunks && npm run test:hardening",
-    "start": "tsx src/server.ts"
+    "start": "tsx src/server.ts",
+    "build:vercel": "esbuild src/vercel-entry.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=app.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -17,3 +17,6 @@ npm-debug.log*
 
 # Vercel CLI link
 .vercel
+
+# Vercel bundle, built by npm run build:vercel before deploying
+/app.mjs

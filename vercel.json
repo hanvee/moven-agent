@@ -1,8 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "src/app.ts": {
-      "maxDuration": 120
-    }
-  }
+  "framework": "express"
 }

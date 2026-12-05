@@ -17,6 +17,18 @@ ready.catch((error: unknown) => {
 
 const app = express();
 app.set("trust proxy", true);
+// Vercel serves public/ from its CDN but sends "/" to the function, so the dashboard page is fetched from the CDN copy.
+if (role === "moven") {
+  app.get("/", async (req, res) => {
+    try {
+      const page = await fetch(`https://${req.get("host")}/index.html`, { signal: AbortSignal.timeout(10_000) });
+      res.status(page.status).type("html").send(await page.text());
+    } catch {
+      res.redirect(302, "/index.html");
+    }
+  });
+}
+
 app.use(async (req, res, next) => {
   try {
     const inner = await ready;
