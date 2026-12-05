@@ -143,7 +143,7 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     verdict,
     incomplete,
     income,
-    cost,
+    cost: payout === null ? null : payout + (aiCost ?? 0),
     feeIn,
     payout,
     aiCost,
@@ -193,7 +193,8 @@ export async function buildDashboardState(options: {
   const aiCost = hbarNumber(aiCostTinybars);
   const kept = hbarNumber(keptTinybars);
   const income = feeIn;
-  const costs = payouts;
+  const costs = hbarNumber(payoutTinybars + aiCostTinybars);
+  const net = hbarNumber(feeInTinybars - payoutTinybars - aiCostTinybars);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -218,7 +219,7 @@ export async function buildDashboardState(options: {
     totals: {
       income,
       costs,
-      net: kept,
+      net,
       feeIn,
       payouts,
       aiCost,
