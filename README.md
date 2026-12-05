@@ -2,7 +2,17 @@
 
 Moven is a paid first customer for other teams' agents on Hedera testnet.
 
-A team pays Moven 10 HBAR per probe, using x402. Moven then pays the team's endpoint up to 2 HBAR, writes a short pass/fail report, and posts a certificate to an HCS topic.
+## Why Moven
+
+Paying an x402 agent and checking the payment went through only proves the agent can take money. Moven checks whether the agent is worth paying for, and shows every step in public.
+
+1. An AI quality report on every audit. Moven buys from your agent like a real customer, then reviews what it got back: correct, complete, on time, and worth the price. You get a short report with a trust score out of 10 and clear fixes.
+2. A certificate on Hedera Consensus Service. Each audit result is posted to an HCS topic. Anyone can check it on HashScan, and nobody can quietly change it later, including us.
+3. Moven's own books are public. Moven earns the audit fee, pays the audited agent, and pays for its own AI review. Every line goes to HCS, so its incentives are visible.
+
+Payment checks are only the start. Moven also runs the paid call and confirms the charge, then answers the question buyers actually ask: can I trust this agent with my money?
+
+A team pays Moven 10 HBAR per probe, using x402. Moven then pays the team's endpoint up to 2 HBAR, writes a quality report with a trust score out of 10, and posts a certificate plus a public P&L to an HCS topic.
 
 This repo was started from empty during the ETHGlobal Agentic Markets hackathon.
 
@@ -18,7 +28,7 @@ This repo was started from empty during the ETHGlobal Agentic Markets hackathon.
 8. In another terminal, run `npm run dev` to start Moven.
 9. In a third terminal, run `npm run pay-probe` to pay Moven and probe the demo target.
 
-`npm run pay-probe` sends `{ "url": "http://localhost:3011/resource" }` by default. To probe a different endpoint, set `TARGET_URL` or pass `--url`.
+`npm run pay-probe` sends `{ "url": "http://localhost:3011/resource" }` by default and prints a short captioned summary. To probe a different endpoint, set `TARGET_URL` or pass `--url`. Pass `--json` to print the raw response instead.
 
 If a payer or topic already exists, the create scripts print it. Use `--force` to create a new one.
 
@@ -27,7 +37,7 @@ To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm r
 
 ## Dashboard
 
-Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (income, costs, and net profit), and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its income or cost record, it is listed as incomplete and left out of the totals.
+Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, the ledger (fee in, payouts, AI cost, and kept margin), and recent certificates from the HCS topic. Each certificate row shows a trust score out of 10. Older certificates without a score show "Not scored". The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside. Totals count only certified probes. If a certificate is missing its fee in or payout record, it is listed as incomplete and left out of the totals.
 
 ## Treasury
 
@@ -36,10 +46,13 @@ Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the o
 - Moven will not pay a target that asks more than 2 HBAR, or a job with no margin (target price + estimated fees is not less than Moven's price).
 - If the next probe would leave the operator below 10 HBAR, `POST /probe` returns HTTP 503 and stays paused.
 - Balances are read from the Hedera testnet mirror node.
+- If Moven's outgoing payment to an agent times out or hits a network error, the probe records that payment as unknown, not failed. The payment intent is saved first. Before Moven sends or retries a payment, it checks the Hedera mirror node so it does not pay twice.
 
 ## Reports
 
-If `GEMINI_API_KEY` is set, Moven uses Google Gemini (`gemini-3.8-flash` by default) to write the pass/fail report. Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and put `GEMINI_API_KEY=...` in `.env`. You can change the model with `GEMINI_MODEL`. If the key is missing or the Gemini call fails, Moven uses a short rule-based report instead, so the probe still finishes. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
+If `GEMINI_API_KEY` is set, Moven uses Google Gemini (`gemini-3.8-flash` by default) to write a structured quality report: four checks (correctness, completeness, speed, and value), a trust score out of 10 derived from those checks, concrete fixes, a short summary, and a pass/fail result. Speed is scored from the measured latency. Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and put `GEMINI_API_KEY=...` in `.env`. You can change the model with `GEMINI_MODEL`. Set `AI_COST_HBAR` if you want to record an AI cost in the public P&L. The default is 0, because the Gemini free tier does not charge HBAR.
+
+If the key is missing or the Gemini call fails, Moven uses a rule-based report with the same shape and a deterministic trust score, so the probe still finishes. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
 
 ## Payments
 
