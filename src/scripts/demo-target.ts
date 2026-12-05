@@ -10,10 +10,11 @@ import {
 } from "../lib/constants";
 import { loadDemoPayTo, loadDemoTargetPort, loadFacilitatorUrl } from "../lib/env";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
-import { listenOrExplain } from "../lib/listen";
+import { isDirectRun, listenOrExplain } from "../lib/listen";
 import { assertStartupEnvironment } from "../lib/preflight";
 
-async function main() {
+/** Build the demo target app without listening, so a host such as Vercel can serve it. */
+export async function createDemoTargetApp() {
   await assertStartupEnvironment(process.env, { requireOperator: false });
   const facilitatorUrl = loadFacilitatorUrl();
   const payTo = loadDemoPayTo();
@@ -66,6 +67,11 @@ async function main() {
     });
   });
 
+  return { app, port, payTo, facilitatorUrl, feePayer };
+}
+
+async function main() {
+  const { app, port, payTo, facilitatorUrl, feePayer } = await createDemoTargetApp();
   await listenOrExplain(app, port, "DEMO_TARGET_PORT");
   console.log(`Demo target listening on http://localhost:${port}/resource`);
   console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
@@ -76,7 +82,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+if (isDirectRun(import.meta.url)) main().catch((error) => {
   const message = error instanceof Error ? error.message : "Failed to start the demo target.";
   console.error(message);
   process.exit(1);

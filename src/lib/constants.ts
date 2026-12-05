@@ -34,10 +34,12 @@ export const DEFAULT_PORT = 3000;
 export const DEFAULT_DEMO_TARGET_PORT = 3011;
 export const DEFAULT_PROBE_URL = "http://localhost:3000/probe";
 export const DEFAULT_DEMO_TARGET_URL = "http://localhost:3011/resource";
-export const TOPIC_FILE = "data/topic.json";
-export const LEDGER_FILE = "data/ledger.json";
-export const PAYMENTS_FILE = "data/payments.jsonl";
-export const PENDING_CERTS_FILE = "data/pending-certificates.jsonl";
+/** Local runtime data. On Vercel only /tmp is writable, and it does not persist. */
+export const DATA_DIR = process.env.VERCEL ? "/tmp/moven-data" : "data";
+export const TOPIC_FILE = `${DATA_DIR}/topic.json`;
+export const LEDGER_FILE = `${DATA_DIR}/ledger.json`;
+export const PAYMENTS_FILE = `${DATA_DIR}/payments.jsonl`;
+export const PENDING_CERTS_FILE = `${DATA_DIR}/pending-certificates.jsonl`;
 
 export function hbarToTinybars(hbar: number): bigint {
   return BigInt(Math.round(hbar * Number(TINYBARS_PER_HBAR)));
