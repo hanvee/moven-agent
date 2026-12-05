@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -18,7 +17,7 @@ import { recordProbe } from "./lib/ledger";
 import { writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
-import { buildDashboardData } from "./lib/dashboard";
+import { buildDashboardState } from "./lib/dashboard";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
 
@@ -83,12 +82,12 @@ async function main() {
     });
   });
 
-  const dashboardPage = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "index.html");
+  const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
-  app.get("/api/dashboard", async (_req, res) => {
+  app.get("/api/state", async (_req, res) => {
     try {
       const treasury = await getTreasuryState(hederaClient, config.operatorId);
-      const data = await buildDashboardData({
+      const data = await buildDashboardState({
         operatorId: config.operatorId.toString(),
         topicId,
         treasury,
@@ -101,9 +100,7 @@ async function main() {
     }
   });
 
-  app.get("/", async (_req, res) => {
-    res.type("html").send(await readFile(dashboardPage, "utf8"));
-  });
+  app.use(express.static(publicDir));
 
   app.use(async (req, res, next) => {
     if (req.method !== "POST" || req.path !== "/probe") {
