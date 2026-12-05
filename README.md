@@ -50,9 +50,9 @@ Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the o
 
 ## Reports
 
-If `GEMINI_API_KEY` is set, Moven uses Google Gemini (`gemini-3.8-flash` by default) to write a structured quality report: four checks (correctness, completeness, speed, and value), a trust score out of 10 derived from those checks, concrete fixes, a short summary, and a pass/fail result. Speed is scored from the measured latency. Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and put `GEMINI_API_KEY=...` in `.env`. You can change the model with `GEMINI_MODEL`. Set `AI_COST_HBAR` if you want to record an AI cost in the public P&L. The default is 0, because the Gemini free tier does not charge HBAR.
+If `GROQ_API_KEY` is set, Moven uses Groq first to write a structured quality report: four checks (correctness, completeness, speed, and value), a trust score out of 10 derived from those checks, concrete fixes, a short summary, and a pass/fail result. Speed is scored from the measured latency. The default Groq model is `llama-3.3-70b-versatile`. You can change it with `GROQ_MODEL`. Get a free key from [Groq Console](https://console.groq.com) and put `GROQ_API_KEY=...` in `.env`.
 
-If the key is missing or the Gemini call fails, Moven uses a rule-based report with the same shape and a deterministic trust score, so the probe still finishes. Set `AI_PROVIDER=rules` to force the rule-based report. API keys are never printed or committed.
+If Groq fails or the key is missing, Moven tries Google Gemini when `GEMINI_API_KEY` is set (`gemini-3.8-flash` by default). Get a free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey). You can change the model with `GEMINI_MODEL`. Set `AI_PROVIDER=gemini` to try Gemini first. If both AI providers fail, or no keys are set, Moven uses a rule-based report with the same shape and a deterministic trust score, so the probe still finishes. Set `AI_PROVIDER=rules` to skip the AI providers. Set `AI_COST_HBAR` if you want to record an AI cost in the public P&L. The default is 0, because the Groq and Gemini free tiers do not charge HBAR. API keys are never printed or committed.
 
 ## Payments
 
