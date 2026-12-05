@@ -2,7 +2,7 @@ import { tinybarsToHbarString } from "./constants";
 import type { TargetProbeResult } from "./target";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_TIMEOUT_MS = 10_000;
+const GEMINI_TIMEOUT_MS = 20_000;
 
 export const QUALITY_CHECK_IDS = ["correctness", "completeness", "speed", "value"] as const;
 export type QualityCheckId = (typeof QUALITY_CHECK_IDS)[number];
