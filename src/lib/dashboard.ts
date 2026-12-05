@@ -129,7 +129,7 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     keptFromPnl ??
     (feeIn !== null && payout !== null ? Math.round((feeIn - payout - (aiCost ?? 0)) * 1e8) / 1e8 : null);
   const incomplete = feeIn === null || payout === null;
-  const trustScore = optionalScore(record.trustScore);
+  const trustScore = incomplete ? null : optionalScore(record.trustScore);
   const consensusTimestamp = message.consensus_timestamp ?? "";
   const hashscanUrl = consensusTimestamp
     ? hashscanTransactionByTimestampUrl(consensusTimestamp)
@@ -143,7 +143,7 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     verdict,
     incomplete,
     income,
-    cost,
+    cost: payout === null ? null : payout + (aiCost ?? 0),
     feeIn,
     payout,
     aiCost,
@@ -193,7 +193,8 @@ export async function buildDashboardState(options: {
   const aiCost = hbarNumber(aiCostTinybars);
   const kept = hbarNumber(keptTinybars);
   const income = feeIn;
-  const costs = payouts;
+  const costs = hbarNumber(payoutTinybars + aiCostTinybars);
+  const net = hbarNumber(feeInTinybars - payoutTinybars - aiCostTinybars);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -218,7 +219,7 @@ export async function buildDashboardState(options: {
     totals: {
       income,
       costs,
-      net: kept,
+      net,
       feeIn,
       payouts,
       aiCost,

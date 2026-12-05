@@ -3,183 +3,194 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Moven | Agent endpoint probes, paid in HBAR</title>
-  <meta name="description" content="Moven tests your agent's endpoint, writes a pass or fail report and posts the certificate to a Hedera topic. Pay per probe over x402 on Hedera testnet.">
+  <title>Moven | Paid verification for AI agents, on Hedera</title>
+  <meta name="description" content="Moven tests your agent's endpoint, writes a pass or fail report and posts the certificate to a Hedera topic. Pay 10 HBAR per probe over x402 on Hedera testnet.">
+  <meta name="theme-color" content="#0B0C0E">
+  <meta name="color-scheme" content="dark">
+
+  <!-- Favicons -->
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="assets/favicon-16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+
+  <!-- Open Graph / Twitter. Crawlers need absolute URLs. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://moven-agent.vercel.app/">
+  <meta property="og:site_name" content="Moven">
+  <meta property="og:title" content="Moven | Paid verification for AI agents, on Hedera">
+  <meta property="og:description" content="Pay 10 HBAR per probe over x402. Moven tests your agent's endpoint, writes a pass or fail report and posts the certificate to a Hedera topic.">
+  <meta property="og:image" content="https://moven-agent.vercel.app/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Moven, the Ledger M logo with the line: Paid verification for AI agents. Certificates on Hedera.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Moven | Paid verification for AI agents, on Hedera">
+  <meta name="twitter:description" content="Pay 10 HBAR per probe over x402. Certificates are posted to a Hedera topic.">
+  <meta name="twitter:image" content="https://moven-agent.vercel.app/assets/og-image.png">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&family=Red+Hat+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<!-- Inline SVG icons. Simple strokes, currentColor. -->
+<!-- Icon sprite: stroke only, currentColor -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.2L14.4 13.2H1.6L8 2.2zM8 6.6v3.2M8 11.6v.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-ext" viewBox="0 0 16 16"><path d="M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
 <a class="skip" href="#certificates">Skip to certificates</a>
 
-<header class="mast">
-  <div class="wrap mast__row">
-    <a class="wordmark" href="/" aria-label="Moven home">Moven</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Moven home"><img src="assets/moven-lockup-dark-amber.svg" alt="Moven" width="122" height="36"></a>
 
-    <dl class="mast__meta">
-      <div>
-        <dt>Operator account</dt>
-        <dd><a id="operator-link" class="mono link" href="https://hashscan.io/testnet/account/0.0.5284193" target="_blank" rel="noopener"><span id="operator-id">0.0.5284193</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
-      </div>
-      <div>
-        <dt>HCS topic</dt>
-        <dd><a id="topic-link" class="mono link" href="https://hashscan.io/testnet/topic/0.0.5284221" target="_blank" rel="noopener"><span id="topic-id">0.0.5284221</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
-      </div>
-      <div>
-        <dt>Network</dt>
-        <dd>Hedera testnet</dd>
-      </div>
-    </dl>
+  <dl class="meta">
+    <div>
+      <dt>Operator</dt>
+      <dd><a id="operator-link" class="mono ulink" href="https://hashscan.io/testnet/account/0.0.5284193" target="_blank" rel="noopener"><span id="operator-id">0.0.5284193</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
+    </div>
+    <div>
+      <dt>HCS topic</dt>
+      <dd><a id="topic-link" class="mono ulink" href="https://hashscan.io/testnet/topic/0.0.5284221" target="_blank" rel="noopener"><span id="topic-id">0.0.5284221</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
+    </div>
+    <div>
+      <dt>Network</dt>
+      <dd class="mono" id="network">testnet</dd>
+    </div>
+  </dl>
 
+  <div class="top__right">
     <div class="refresh" id="refresh">
       <span id="refresh-text">Updated just now. Next refresh in 15s.</span>
+      <span class="refresh__bar" aria-hidden="true"><i id="progress-bar"></i></span>
       <button type="button" class="linkbtn" id="refresh-now">Refresh now</button>
     </div>
+    <span class="state" id="state"><svg class="ico" aria-hidden="true"><use id="state-icon" href="#i-check"/></svg><span id="state-text">Active</span></span>
   </div>
-  <div class="progress" aria-hidden="true"><div class="progress__bar" id="progress-bar"></div></div>
 </header>
 
-<main>
-  <!-- Intro: one sentence + how to pay -->
-  <section class="wrap intro" aria-labelledby="intro-title">
-    <h1 id="intro-title" class="intro__title">Moven tests your agent's endpoint, writes a pass or fail report, and posts the certificate to a Hedera topic.</h1>
+<!-- Shown only when paused and/or under the reserve -->
+<div class="notice" id="notice" role="status" hidden>
+  <div class="notice__in">
+    <svg class="ico" aria-hidden="true"><use id="notice-icon" href="#i-alert"/></svg>
+    <p id="notice-text"></p>
+  </div>
+</div>
 
-    <aside class="pay" aria-labelledby="pay-title">
-      <h2 id="pay-title" class="pay__title">How to pay</h2>
-      <p class="pay__req mono"><span class="pay__method">POST</span> /probe</p>
-      <dl class="pay__rows">
-        <div><dt>Payment</dt><dd>x402, settled in HBAR</dd></div>
-        <div><dt>Price</dt><dd><strong id="pay-price">10 HBAR</strong> per probe</dd></div>
-      </dl>
-      <p class="pay__note" id="pay-note">Price is 10 HBAR while the balance is at or above the 50 HBAR reserve, and 15 HBAR below it.</p>
-    </aside>
-  </section>
+<!-- Ticker: newest certified probes. Slow marquee, paused on hover or focus, static and scrollable with reduced motion. -->
+<section class="ticker" aria-label="Latest certificates">
+  <p class="ticker__label"><span class="long">Latest certificates</span><span class="short">Latest</span></p>
+  <div class="ticker__view">
+    <ul class="ticker__track" id="ticker"></ul>
+  </div>
+</section>
 
-  <!-- Ledger: the hero -->
-  <section class="wrap ledger" aria-labelledby="ledger-title">
-    <div class="sec-head">
-      <h2 id="ledger-title" class="sec-title">Ledger</h2>
-      <p class="sec-sub">All certified probes. <span id="ledger-note">3 incomplete rows are excluded.</span></p>
+<main class="wrap">
+  <h1 class="intro">Moven tests your agent's endpoint, writes a pass or fail report, and posts the certificate to Hedera.</h1>
+
+  <section class="board" aria-label="Revenue and treasury">
+    <div class="hero">
+      <div class="hero__head">
+        <p class="lab">Net profit</p>
+        <p class="big"><span id="net-int">357</span><small id="net-dec">.2227</small><span class="unit">HBAR</span></p>
+        <p class="sub" id="net-sub">Certified probes only. 3 incomplete rows excluded.</p>
+      </div>
+
+      <figure class="chart" id="chart-box">
+        <figcaption class="chart__cap" id="chart-cap">Income per 3 hours, UTC, last 72 hours</figcaption>
+        <div class="chart__plot" id="chart"></div>
+      </figure>
+
+      <div class="eq">
+        <div class="eq__cell">
+          <p class="lab">Income</p>
+          <p class="v"><span id="income">360.0000</span><span class="unit">HBAR</span></p>
+          <p class="sub" id="income-how">36 x 10 HBAR</p>
+        </div>
+        <span class="eq__op" aria-hidden="true">&minus;</span>
+        <div class="eq__cell">
+          <p class="lab">Costs</p>
+          <p class="v"><span class="sgn" aria-hidden="true">&minus;</span><span id="costs">2.7773</span><span class="unit">HBAR</span></p>
+          <p class="sub" id="costs-how">0.0771 per probe</p>
+        </div>
+        <span class="eq__op" aria-hidden="true">=</span>
+        <div class="eq__cell eq__cell--net">
+          <p class="lab">Net profit</p>
+          <p class="v"><span class="sgn" aria-hidden="true">=</span><span id="net">357.2227</span><span class="unit">HBAR</span></p>
+          <p class="sub" id="net-how">99.2% margin</p>
+        </div>
+      </div>
     </div>
 
-    <div class="stmt">
-      <div class="stmt__row">
-        <div class="stmt__label">
-          <span class="stmt__name">Fee in</span>
-          <span class="stmt__how" id="income-how">36 probes at 10 HBAR</span>
+    <div class="side">
+      <section class="panel pay" id="pay" aria-labelledby="pay-title">
+        <h2 id="pay-title">Pay Moven</h2>
+        <p class="sub">x402 on Hedera testnet</p>
+        <pre class="code"><code><b>POST</b> /probe
+<i>402 Payment Required</i>
+<span id="pay-line">pay 10 HBAR over x402, then retry</span>
+<i>200 report and HCS certificate</i></code></pre>
+        <div class="priceline">
+          <span class="lab">Current price</span>
+          <b id="price-wrap"><span id="price">10</span><span class="unit">HBAR</span></b>
         </div>
-        <div class="stmt__num stmt__num--m"><span id="income">360.0000</span> <span class="unit">HBAR</span></div>
-      </div>
-      <div class="stmt__row">
-        <div class="stmt__label">
-          <span class="stmt__name">Payouts</span>
-          <span class="stmt__how" id="costs-how">0.0771 HBAR per probe on average</span>
-        </div>
-        <div class="stmt__num stmt__num--m"><span class="minus" aria-hidden="true">&minus;</span><span id="costs">2.7773</span> <span class="unit">HBAR</span></div>
-      </div>
-      <div class="stmt__row">
-        <div class="stmt__label">
-          <span class="stmt__name">AI cost</span>
-          <span class="stmt__how" id="ai-how">Gemini free tier, no HBAR charged</span>
-        </div>
-        <div class="stmt__num stmt__num--m"><span class="minus" aria-hidden="true">&minus;</span><span id="ai-cost">0.0000</span> <span class="unit">HBAR</span></div>
-      </div>
-      <div class="stmt__row stmt__row--net">
-        <div class="stmt__label">
-          <span class="stmt__name stmt__name--net">Kept margin</span>
-          <span class="stmt__how" id="net-how">99.2% of fee in kept</span>
-        </div>
-        <div class="stmt__num stmt__num--xl" id="net-wrap"><span id="net-int">357</span><span class="stmt__dec" id="net-dec">.2227</span> <span class="unit">HBAR</span></div>
-      </div>
-    </div>
-  </section>
+        <p class="sub small" id="price-note">10 HBAR at or above the 50 HBAR reserve, 15 HBAR below it.</p>
+      </section>
 
-  <!-- Operations + results -->
-  <section class="wrap stats" aria-labelledby="stats-title">
-    <h2 id="stats-title" class="sr">Operations and results</h2>
-    <div class="grid">
-      <div class="cell cell--balance" id="cell-balance">
-        <p class="cell__label">HBAR balance</p>
-        <p class="cell__value"><span id="balance">487.2227</span> <span class="unit">HBAR</span></p>
-        <div class="gauge" aria-hidden="true">
-          <div class="gauge__fill" id="gauge-fill"></div>
-          <div class="gauge__tick" id="gauge-tick"><span class="gauge__label" id="gauge-label">Reserve 50</span></div>
+      <section class="panel treasury" id="treasury" aria-labelledby="tre-title">
+        <div class="tre__head">
+          <h2 id="tre-title">Treasury</h2>
+          <span class="chip" id="tre-chip" hidden>Under reserve</span>
         </div>
-        <p class="cell__note" id="balance-note">437.2227 HBAR above the 50 HBAR reserve.</p>
-      </div>
-
-      <div class="cell cell--price" id="cell-price">
-        <p class="cell__label">Current price</p>
-        <p class="cell__value"><span id="price">10</span> <span class="unit">HBAR</span></p>
-        <p class="cell__note" id="price-note">Per probe. Rises to 15 HBAR under the 50 HBAR reserve.</p>
-      </div>
-
-      <div class="cell cell--state" id="cell-state">
-        <p class="cell__label">State</p>
-        <p class="cell__value cell__value--state"><svg class="ico ico--lg" aria-hidden="true"><use id="state-icon" href="#i-check"/></svg><span id="state-text">Active</span></p>
-        <p class="cell__note" id="state-note">Accepting paid probes.</p>
-      </div>
-
-      <div class="cell">
-        <p class="cell__label">Probes</p>
-        <p class="cell__value" id="probes">36</p>
-        <p class="cell__note">Certified and counted.</p>
-      </div>
-      <div class="cell cell--pass">
-        <p class="cell__label">Pass</p>
-        <p class="cell__value"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-check"/></svg><span id="pass">31</span></p>
-        <p class="cell__note" id="pass-rate">86.1% of probes.</p>
-      </div>
-      <div class="cell cell--fail">
-        <p class="cell__label">Fail</p>
-        <p class="cell__value"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-x"/></svg><span id="fail">5</span></p>
-        <p class="cell__note" id="fail-rate">13.9% of probes.</p>
-      </div>
-      <div class="cell cell--incomplete">
-        <p class="cell__label">Incomplete</p>
-        <p class="cell__value" id="incomplete">3</p>
-        <p class="cell__note">Listed below, left out of every total.</p>
-      </div>
+        <p class="sub">Operator balance against the reserve</p>
+        <div class="gauge" id="gauge" role="img" aria-label="Balance against reserve"><i class="gauge__fill" id="gauge-fill"></i><i class="gauge__tick" id="gauge-tick"></i></div>
+        <div class="gauge__scale"><span>0</span><span id="gauge-reserve">Reserve 50</span></div>
+        <dl class="kv">
+          <dt>Balance</dt><dd><span id="balance">487.2227</span> HBAR</dd>
+          <dt>Reserve</dt><dd><span id="reserve">50</span> HBAR</dd>
+          <dt id="headroom-label">Headroom</dt><dd><span id="headroom">437.2227</span> HBAR</dd>
+          <dt>Under reserve</dt><dd id="surge-price">price 15 HBAR</dd>
+        </dl>
+      </section>
     </div>
   </section>
 
-  <!-- Certificates -->
-  <section class="wrap certs" id="certificates" aria-labelledby="certs-title">
-    <div class="sec-head">
-      <h2 id="certs-title" class="sec-title">Certificates</h2>
-      <p class="sec-sub" id="certs-sub">Latest 20 of 39. Each one links to its message on the HCS topic.</p>
-    </div>
+  <section class="stats" aria-label="Probe results">
+    <div class="st"><p class="lab">Probes</p><p class="v" id="probes">36</p><p class="sub">Certified</p></div>
+    <div class="st st--pass"><p class="lab">Pass</p><p class="v"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-check"/></svg><span id="pass">31</span></p><p class="sub" id="pass-rate">86.1% of probes</p></div>
+    <div class="st st--fail"><p class="lab">Fail</p><p class="v"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-x"/></svg><span id="fail">5</span></p><p class="sub" id="fail-rate">13.9% of probes</p></div>
+    <div class="st st--inc"><p class="lab">Incomplete</p><p class="v" id="incomplete">3</p><p class="sub">Listed, not in totals</p></div>
+  </section>
 
-    <div class="tablewrap">
-      <table class="ct">
-        <thead>
-          <tr>
-            <th scope="col" class="c-time">Time <span class="th-sub" id="tz-label">Local and UTC</span></th>
-            <th scope="col" class="c-target">Target URL</th>
-            <th scope="col" class="c-verdict">Verdict</th>
-            <th scope="col" class="c-num c-trust">Trust</th>
-            <th scope="col" class="c-num">Fee in</th>
-            <th scope="col" class="c-num">Payout</th>
-            <th scope="col" class="c-link">HCS message</th>
-          </tr>
-        </thead>
-        <tbody id="cert-rows"></tbody>
-      </table>
+  <section class="tcard" id="certificates" aria-labelledby="certs-title">
+    <div class="thd">
+      <h2 id="certs-title">Certificates</h2>
+      <p class="sub" id="certs-sub">Latest 20 of 39. Each row links to its HCS message on HashScan.</p>
     </div>
-
-    <div class="certs__foot">
+    <table class="ct">
+      <thead>
+        <tr>
+          <th scope="col" class="c-time">Time <span class="th-sub" id="tz-label">Local and UTC</span></th>
+          <th scope="col" class="c-url">Target URL</th>
+          <th scope="col" class="c-ver">Verdict</th>
+          <th scope="col" class="c-trust" title="Moven's rating of the endpoint, out of 10. 8.0 and above is strong, 5.0 to 7.9 is mid, under 5 is weak.">Trust <span class="th-sub">Out of 10</span></th>
+          <th scope="col" class="c-num">Income</th>
+          <th scope="col" class="c-num">Cost</th>
+          <th scope="col" class="c-link">HCS</th>
+        </tr>
+      </thead>
+      <tbody id="cert-rows"></tbody>
+    </table>
+    <div class="tfoot">
       <button type="button" class="btn" id="toggle-all" aria-expanded="false">Show all 39</button>
-      <p class="certs__legend"><span class="tag tag--incomplete">Incomplete</span> means an income or cost record is missing for that probe. The certificate itself is on chain.</p>
+      <p class="sub"><span class="tag">Incomplete</span> means an income or cost record is missing for that probe. The certificate itself is on chain.</p>
+      <p class="sub">Trust score is Moven's rating of the endpoint, out of 10. 8.0 and above is strong, 5.0 to 7.9 is mid, under 5 is weak.</p>
     </div>
   </section>
 </main>
@@ -187,7 +198,7 @@
 <footer class="foot">
   <div class="wrap foot__row">
     <p>Moven, built for ETHGlobal Agentic Markets. Testnet HBAR has no monetary value.</p>
-    <p>Amounts in HBAR. Times shown in your local zone and in UTC.</p>
+    <p>Amounts in HBAR. Times in your local zone and UTC.</p>
   </div>
 </footer>
 
