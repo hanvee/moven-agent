@@ -52,6 +52,7 @@ async function main() {
   );
 
   app.post("/resource", (req, res) => {
+    console.log(`Paid request received: ${DEMO_TARGET_PRICE_HBAR} HBAR from ${req.body?.source ?? "unknown"}`);
     res.json({
       ok: true,
       service: "moven-demo-target",
