@@ -16,7 +16,8 @@
     "test:payments": "tsx src/scripts/test-payments.ts",
     "test:report": "tsx src/scripts/test-report.ts",
     "test:chunks": "tsx src/scripts/test-chunks.ts",
-    "test:hardening": "tsx src/scripts/test-hardening.ts"
+    "test:hardening": "tsx src/scripts/test-hardening.ts",
+    "doctor": "tsx src/scripts/doctor.ts"
   },
   "engines": {
     "node": ">=20"
