@@ -201,6 +201,18 @@
 
     .section-head .note { color: var(--muted); font-size: 13px; }
 
+    .time-local { display: block; }
+    .time-utc {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 12px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-weight: 400;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -348,7 +360,7 @@
 
     <div class="section-head">
       <h2>Recent certificates</h2>
-      <div class="note" id="table-note">Times in WIB (UTC+7). Refreshes every 15 seconds.</div>
+      <div class="note" id="table-note">Times are shown in your local time, with UTC underneath. Refreshes every 15 seconds.</div>
     </div>
 
     <table>
@@ -388,6 +400,53 @@
 
     function hbar(value) {
       return value === undefined || value === null || value === "" ? "—" : escapeHtml(value) + " HBAR";
+    }
+
+    function formatLocal(iso) {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) {
+        return "";
+      }
+      return new Intl.DateTimeFormat(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+        timeZoneName: "short",
+      }).format(date);
+    }
+
+    function formatUtc(iso) {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) {
+        return "";
+      }
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "UTC",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).formatToParts(date);
+      const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+      return get("year") + "-" + get("month") + "-" + get("day") + " " +
+        get("hour") + ":" + get("minute") + ":" + get("second") + " UTC";
+    }
+
+    function timeCell(iso) {
+      const local = formatLocal(iso);
+      const utc = formatUtc(iso);
+      if (!local && !utc) {
+        return "—";
+      }
+      return '<span class="time-local">' + escapeHtml(local) + '</span>' +
+        '<span class="time-utc" title="' + escapeHtml(utc) + '">' + escapeHtml(utc) + '</span>';
     }
 
     function render(data) {
@@ -437,18 +496,11 @@
         + (data.totals.incomplete ? " · " + data.totals.incomplete + " marked incomplete" : "")
         + " · " + data.totals.messages + " HCS messages";
 
-      const updated = data.updatedAt
-        ? new Date(data.updatedAt).toLocaleString("en-GB", {
-            timeZone: "Asia/Jakarta",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hour12: false,
-            day: "2-digit",
-            month: "short",
-          }) + " WIB"
+      const updatedLocal = data.updatedAt ? formatLocal(data.updatedAt) : "";
+      const updatedUtc = data.updatedAt ? formatUtc(data.updatedAt) : "";
+      document.getElementById("updated").textContent = updatedLocal
+        ? "Updated " + updatedLocal + (updatedUtc ? " (" + updatedUtc + ")" : "")
         : "";
-      document.getElementById("updated").textContent = updated ? "Updated " + updated : "";
 
       const body = document.getElementById("rows");
       if (!data.probes.length) {
@@ -466,7 +518,7 @@
           : "—";
         return (
           "<tr class=\"" + (probe.complete ? "" : "incomplete") + "\">" +
-            "<td>" + escapeHtml(probe.timeWib) + "</td>" +
+            "<td>" + timeCell(probe.time) + "</td>" +
             "<td>" + target + flag + "</td>" +
             "<td>" + verdict + "</td>" +
             "<td class=\"mono\">" + hbar(probe.incomeHbar) + "</td>" +

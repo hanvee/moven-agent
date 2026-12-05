@@ -27,7 +27,7 @@ To add HBAR to the payer later, run `npm run top-up` (default 50 HBAR) or `npm r
 
 ## Dashboard
 
-Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, running totals, and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in WIB (UTC+7).
+Open http://localhost:3000/ (or the port set in `PORT`) for a live view of the operator balance, current price, reserve and pause state, running totals, and recent certificates from the HCS topic. The page refreshes every 15 seconds. Times are shown in the viewer's local time, with UTC alongside.
 
 ## Treasury
 

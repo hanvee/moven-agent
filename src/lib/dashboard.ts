@@ -3,12 +3,10 @@ import { hashscanAccountUrl, hashscanTopicUrl } from "./hashscan";
 import { listTopicMessages, type MirrorTopicMessage } from "./mirror";
 import type { TreasuryState } from "./treasury";
 
-const WIB = "Asia/Jakarta";
 
 export type DashboardProbe = {
   sequence: number;
   time: string;
-  timeWib: string;
   target?: string;
   result?: "pass" | "fail";
   incomeHbar?: string;
@@ -43,7 +41,6 @@ export type DashboardData = {
   };
   probes: DashboardProbe[];
   updatedAt: string;
-  timezone: "WIB (UTC+7)";
 };
 
 function consensusToDate(timestamp: string): Date {
@@ -52,20 +49,6 @@ function consensusToDate(timestamp: string): Date {
     return new Date();
   }
   return new Date(seconds * 1000);
-}
-
-function formatWib(date: Date): string {
-  const formatted = new Intl.DateTimeFormat("en-GB", {
-    timeZone: WIB,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(date);
-  return `${formatted} WIB`;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -103,7 +86,6 @@ function toProbe(message: MirrorTopicMessage, topicId: string): DashboardProbe {
   const base = {
     sequence: message.sequence_number,
     time: time.toISOString(),
-    timeWib: formatWib(time),
     hashscan,
   };
 
@@ -192,6 +174,5 @@ export async function buildDashboardData(options: {
     },
     probes,
     updatedAt: new Date().toISOString(),
-    timezone: "WIB (UTC+7)",
   };
 }
