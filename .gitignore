@@ -14,3 +14,6 @@ data/*.jsonl
 # Logs and OS files
 npm-debug.log*
 .DS_Store
+
+# Vercel CLI link
+.vercel
