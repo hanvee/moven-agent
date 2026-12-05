@@ -41,6 +41,11 @@
  *       income: 10 | null,                                 // null renders "Not recorded"
  *       cost: 0.0777 | null,
  *       trustScore: 7.3 | null,                            // number out of 10, one decimal; null on incomplete rows, renders "Not scored"
+ *       summary: string | null,                            // short report text
+ *       checks: [{ id, score, reason, latencyMs }] | null, // four quality checks; latencyMs is set for speed when the reason includes ms
+ *       fixes: string[] | null,
+ *       paymentInUrl: string | null,                       // HashScan link for the fee-in payment
+ *       payoutUrl: string | null,                          // HashScan link for the payout
  *       hashscanUrl: "https://hashscan.io/testnet/transaction/1796449263.988134464"
  *     }
  *   ],
@@ -308,32 +313,36 @@
     return "weak";
   }
   function trustLabel(band) { return band === "strong" ? "strong" : band === "mid" ? "mid" : "weak"; }
-  function trustCell(score) {
+  function reportHref(seq) { return "/report/" + encodeURIComponent(String(seq)); }
+  function trustCell(score, seq) {
     var td = el("td", "c-trust");
     td.setAttribute("data-label", "Trust");
     var n = normaliseTrust(score);
+    var wrap;
     if (n == null) {
-      td.appendChild(el("span", "trust trust--na", "Not scored"));
-      return td;
+      wrap = el("a", "trust trust--na");
+      wrap.textContent = "Not scored";
+    } else {
+      var band = trustBand(n);
+      wrap = el("a", "trust trust--" + band);
+      wrap.setAttribute("title", n.toFixed(1) + " out of 10, " + trustLabel(band) + ". Open the report.");
+      wrap.appendChild(el("span", "sr", n.toFixed(1) + " out of 10, " + trustLabel(band) + ", open the report"));
+      var val = el("span", "trust__value"); val.setAttribute("aria-hidden", "true");
+      val.appendChild(el("span", "trust__num", n.toFixed(1)));
+      val.appendChild(el("span", "trust__of", "/10"));
+      wrap.appendChild(val);
+      var meter = el("span", "trust__meter");
+      meter.setAttribute("aria-hidden", "true");
+      var filled = Math.max(0, Math.min(10, n));
+      for (var i = 0; i < 10; i++) {
+        var part = Math.max(0, Math.min(1, filled - i));
+        var seg = el("i", "trust__seg" + (part >= 1 ? " is-full" : part > 0 ? " is-part" : ""));
+        if (part > 0 && part < 1) seg.style.setProperty("--part", (part * 100) + "%");
+        meter.appendChild(seg);
+      }
+      wrap.appendChild(meter);
     }
-    var band = trustBand(n);
-    var wrap = el("div", "trust trust--" + band);
-    wrap.setAttribute("title", n.toFixed(1) + " out of 10, " + trustLabel(band));
-    wrap.appendChild(el("span", "sr", n.toFixed(1) + " out of 10, " + trustLabel(band)));
-    var val = el("span", "trust__value"); val.setAttribute("aria-hidden", "true");
-    val.appendChild(el("span", "trust__num", n.toFixed(1)));
-    val.appendChild(el("span", "trust__of", "/10"));
-    wrap.appendChild(val);
-    var meter = el("span", "trust__meter");
-    meter.setAttribute("aria-hidden", "true");
-    var filled = Math.max(0, Math.min(10, n));
-    for (var i = 0; i < 10; i++) {
-      var part = Math.max(0, Math.min(1, filled - i));
-      var seg = el("i", "trust__seg" + (part >= 1 ? " is-full" : part > 0 ? " is-part" : ""));
-      if (part > 0 && part < 1) seg.style.setProperty("--part", (part * 100) + "%");
-      meter.appendChild(seg);
-    }
-    wrap.appendChild(meter);
+    wrap.href = reportHref(seq);
     td.appendChild(wrap);
     return td;
   }
@@ -348,7 +357,7 @@
     var rows = state.certificates, n = rowsCollapsed();
     var visible = showAll ? rows : rows.slice(0, n);
     $("tz-label").textContent = tzName() + " and UTC";
-    $("certs-sub").textContent = (showAll || rows.length <= n ? "All " + rows.length : "Latest " + visible.length + " of " + rows.length) + ". Each row links to its HCS message on HashScan.";
+    $("certs-sub").textContent = (showAll || rows.length <= n ? "All " + rows.length : "Latest " + visible.length + " of " + rows.length) + ". Each row opens its report. The HCS column links to the certificate on HashScan.";
     var tb = $("cert-rows"); tb.textContent = "";
     visible.forEach(function (c) {
       var d = new Date(c.time);
@@ -362,14 +371,20 @@
       var tdV = el("td", "c-ver"); var wrap = el("div", "vcell"); var pass = c.verdict === "pass";
       var pill = el("span", "pill " + (pass ? "pill--pass" : "pill--fail")); pill.appendChild(icon(pass ? "i-check" : "i-x")); pill.appendChild(document.createTextNode(pass ? "Pass" : "Fail"));
       wrap.appendChild(pill); if (c.incomplete) wrap.appendChild(el("span", "tag", "Incomplete")); tdV.appendChild(wrap);
-      var tdLink = el("td", "c-link"); var href = safeHashscan(c.hashscanUrl);
+      var tdLink = el("td", "c-link");
+      var links = el("div", "linkcol");
+      var report = el("a", "report-link", "Report");
+      report.href = reportHref(c.seq);
+      links.appendChild(report);
+      var href = safeHashscan(c.hashscanUrl);
       if (href) {
         var a = el("a", "hcs"); a.href = href; a.target = "_blank"; a.rel = "noopener";
         a.appendChild(document.createTextNode("#" + c.seq)); a.appendChild(icon("i-ext")); a.appendChild(el("span", "sr", ", opens HashScan on message " + c.seq));
-        tdLink.appendChild(a);
+        links.appendChild(a);
       }
+      tdLink.appendChild(links);
       tr.appendChild(tdTime); tr.appendChild(tdUrl); tr.appendChild(tdV);
-      tr.appendChild(trustCell(c.trustScore));
+      tr.appendChild(trustCell(c.trustScore, c.seq));
       tr.appendChild(money(c.income, "c-num c-income", "Income")); tr.appendChild(money(c.cost, "c-num c-cost", "Cost")); tr.appendChild(tdLink);
       tb.appendChild(tr);
     });
