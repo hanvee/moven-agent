@@ -1,551 +1,188 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Moven — treasury dashboard</title>
+  <title>Moven | Agent endpoint probes, paid in HBAR</title>
+  <meta name="description" content="Moven tests your agent's endpoint, writes a pass or fail report and posts the certificate to a Hedera topic. Pay per probe over x402 on Hedera testnet.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #100f0c;
-      --bg-2: #181712;
-      --bg-3: #211f19;
-      --line: #2e2b23;
-      --text: #f4efe4;
-      --muted: #9c9587;
-      --gold: #e8c35a;
-      --gold-dim: #b8943a;
-      --pass: #8ecf9a;
-      --fail: #e39284;
-      --warn: #e0a45c;
-    }
-
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      background:
-        radial-gradient(1200px 500px at 10% -10%, rgba(232, 195, 90, 0.08), transparent 50%),
-        var(--bg);
-      color: var(--text);
-      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-      font-size: 16px;
-      line-height: 1.5;
-    }
-
-    a { color: var(--gold); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .wrap {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 36px 28px 64px;
-    }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 24px;
-      margin-bottom: 28px;
-    }
-
-    .brand {
-      font-family: Fraunces, Georgia, serif;
-      font-size: 44px;
-      font-weight: 640;
-      letter-spacing: -0.03em;
-      line-height: 1;
-      margin: 0 0 12px;
-    }
-
-    .lede {
-      max-width: 40rem;
-      margin: 0;
-      color: var(--muted);
-    }
-
-    .lede strong { color: var(--text); font-weight: 500; }
-
-    .meta {
-      text-align: right;
-      color: var(--muted);
-      font-size: 13px;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 8px;
-    }
-
-    .status {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      border: 1px solid var(--line);
-      background: var(--bg-2);
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--text);
-    }
-
-    .status i {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--pass);
-      box-shadow: 0 0 0 4px rgba(142, 207, 154, 0.15);
-    }
-
-    .status.paused i {
-      background: var(--fail);
-      box-shadow: 0 0 0 4px rgba(227, 146, 132, 0.18);
-    }
-
-    .pay {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 24px;
-      align-items: baseline;
-      padding: 16px 20px;
-      border: 1px solid var(--line);
-      border-left: 3px solid var(--gold);
-      background: var(--bg-2);
-      border-radius: 10px;
-      margin-bottom: 28px;
-      color: var(--muted);
-    }
-
-    .pay strong { color: var(--text); font-weight: 600; }
-    .pay code, .mono, td.mono, .stat b {
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-    }
-    .pay code {
-      color: var(--text);
-      font-size: 13px;
-    }
-
-    .pause-banner {
-      display: none;
-      margin-bottom: 20px;
-      padding: 12px 16px;
-      border-radius: 10px;
-      background: rgba(227, 146, 132, 0.12);
-      border: 1px solid rgba(227, 146, 132, 0.3);
-      color: var(--fail);
-    }
-
-    .pause-banner.show { display: block; }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
-    .card {
-      background: var(--bg-2);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 16px 18px 18px;
-    }
-
-    .card .label {
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      margin-bottom: 8px;
-    }
-
-    .card .value {
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 28px;
-      font-weight: 500;
-      letter-spacing: -0.03em;
-      line-height: 1.15;
-    }
-
-    .card .hint {
-      margin-top: 8px;
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    .card.profit .value { color: var(--gold); }
-    .card.pass .value { color: var(--pass); }
-    .card.fail .value { color: var(--fail); }
-
-    .section-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin: 28px 0 12px;
-    }
-
-    .section-head h2 {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-
-    .section-head .note { color: var(--muted); font-size: 13px; }
-
-    .time-local { display: block; }
-    .time-utc {
-      display: block;
-      margin-top: 2px;
-      color: var(--muted);
-      font-size: 12px;
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-weight: 400;
-      letter-spacing: 0;
-      text-transform: none;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: var(--bg-2);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-
-    th, td {
-      padding: 12px 14px;
-      text-align: left;
-      vertical-align: top;
-      font-size: 14px;
-    }
-
-    th {
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      background: var(--bg-3);
-      border-bottom: 1px solid var(--line);
-    }
-
-    td { border-top: 1px solid var(--line); }
-    tr.incomplete td { color: var(--muted); }
-
-    .pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-
-    .pill.pass { color: var(--pass); background: rgba(142, 207, 154, 0.12); }
-    .pill.fail { color: var(--fail); background: rgba(227, 146, 132, 0.12); }
-    .pill.unknown { color: var(--warn); background: rgba(224, 164, 92, 0.12); }
-
-    .tag {
-      display: inline-block;
-      margin-left: 8px;
-      font-size: 11px;
-      color: var(--warn);
-    }
-
-    .empty, .error {
-      padding: 28px;
-      text-align: center;
-      color: var(--muted);
-    }
-
-    .error { color: var(--fail); }
-
-    footer {
-      margin-top: 28px;
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    @media (max-width: 900px) {
-      .grid { grid-template-columns: repeat(2, 1fr); }
-      header { flex-direction: column; }
-      .meta { text-align: left; align-items: flex-start; }
-      .brand { font-size: 36px; }
-      table { display: block; overflow-x: auto; }
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="wrap">
-    <header>
+
+<!-- Inline SVG icons. Simple strokes, currentColor. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 16 16"><path d="M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<a class="skip" href="#certificates">Skip to certificates</a>
+
+<header class="mast">
+  <div class="wrap mast__row">
+    <a class="wordmark" href="/" aria-label="Moven home">Moven</a>
+
+    <dl class="mast__meta">
       <div>
-        <h1 class="brand">Moven</h1>
-        <p class="lede">
-          A paid first customer for other teams' agents on Hedera testnet.
-          A team pays Moven over <strong>x402</strong>, then Moven probes the team's endpoint,
-          writes a pass/fail report, and posts a certificate to HCS.
-        </p>
+        <dt>Operator account</dt>
+        <dd><a id="operator-link" class="mono link" href="https://hashscan.io/testnet/account/0.0.5284193" target="_blank" rel="noopener"><span id="operator-id">0.0.5284193</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
       </div>
-      <div class="meta">
-        <span id="status-pill" class="status"><i></i> Live</span>
-        <div>Operator <a id="operator-link" href="#" target="_blank" rel="noreferrer">…</a></div>
-        <div id="updated">Loading…</div>
+      <div>
+        <dt>HCS topic</dt>
+        <dd><a id="topic-link" class="mono link" href="https://hashscan.io/testnet/topic/0.0.5284221" target="_blank" rel="noopener"><span id="topic-id">0.0.5284221</span><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="sr">, opens HashScan</span></a></dd>
       </div>
-    </header>
+      <div>
+        <dt>Network</dt>
+        <dd>Hedera testnet</dd>
+      </div>
+    </dl>
 
-    <div class="pay">
-      <span>To pay for a probe, send <code>POST /probe</code> with x402.</span>
-      <span>Price: <strong id="pay-price">10 HBAR</strong> per probe.</span>
-      <span>Body: <code>{"url":"https://your-agent.example"}</code></span>
+    <div class="refresh" id="refresh">
+      <span id="refresh-text">Updated just now. Next refresh in 15s.</span>
+      <button type="button" class="linkbtn" id="refresh-now">Refresh now</button>
     </div>
-
-    <div id="pause-banner" class="pause-banner"></div>
-
-    <div class="grid">
-      <div class="card">
-        <div class="label">Balance</div>
-        <div class="value" id="balance">—</div>
-        <div class="hint">Live HBAR on the operator account</div>
-      </div>
-      <div class="card">
-        <div class="label">Price</div>
-        <div class="value" id="price">—</div>
-        <div class="hint" id="price-hint">10 HBAR, or 15 below reserve</div>
-      </div>
-      <div class="card">
-        <div class="label">Reserve</div>
-        <div class="value" id="reserve">—</div>
-        <div class="hint" id="reserve-hint">Pause if the next probe would go too low</div>
-      </div>
-      <div class="card">
-        <div class="label">Status</div>
-        <div class="value" id="run-state">—</div>
-        <div class="hint" id="run-hint">Accepting paid probes</div>
-      </div>
-    </div>
-
-    <div class="grid">
-      <div class="card profit">
-        <div class="label">Net profit</div>
-        <div class="value" id="profit">—</div>
-        <div class="hint">Income minus costs, from HCS certificates</div>
-      </div>
-      <div class="card">
-        <div class="label">Income</div>
-        <div class="value" id="income">—</div>
-        <div class="hint">Paid to Moven for probes</div>
-      </div>
-      <div class="card">
-        <div class="label">Costs</div>
-        <div class="value" id="costs">—</div>
-        <div class="hint">Paid onward to target agents</div>
-      </div>
-      <div class="card">
-        <div class="label">Probes</div>
-        <div class="value" id="probes">—</div>
-        <div class="hint" id="probe-hint">Pass / fail counts from HCS</div>
-      </div>
-    </div>
-
-    <div class="section-head">
-      <h2>Recent certificates</h2>
-      <div class="note" id="table-note">Times are shown in your local time, with UTC underneath. Refreshes every 15 seconds.</div>
-    </div>
-
-    <table>
-      <thead>
-        <tr>
-          <th>Time</th>
-          <th>Target</th>
-          <th>Verdict</th>
-          <th>Income</th>
-          <th>Cost</th>
-          <th>Certificate</th>
-        </tr>
-      </thead>
-      <tbody id="rows">
-        <tr><td colspan="6" class="empty">Loading certificates from the HCS topic…</td></tr>
-      </tbody>
-    </table>
-
-    <footer>
-      Topic <a id="topic-link" href="#" target="_blank" rel="noreferrer">…</a>
-      · Totals are summed from readable HCS certificates.
-    </footer>
   </div>
+  <div class="progress" aria-hidden="true"><div class="progress__bar" id="progress-bar"></div></div>
+</header>
 
-  <script>
-    const REFRESH_MS = 15000;
+<main>
+  <!-- Intro: one sentence + how to pay -->
+  <section class="wrap intro" aria-labelledby="intro-title">
+    <h1 id="intro-title" class="intro__title">Moven tests your agent's endpoint, writes a pass or fail report, and posts the certificate to a Hedera topic.</h1>
 
-    function escapeHtml(value) {
-      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[ch]));
-    }
+    <aside class="pay" aria-labelledby="pay-title">
+      <h2 id="pay-title" class="pay__title">How to pay</h2>
+      <p class="pay__req mono"><span class="pay__method">POST</span> /probe</p>
+      <dl class="pay__rows">
+        <div><dt>Payment</dt><dd>x402, settled in HBAR</dd></div>
+        <div><dt>Price</dt><dd><strong id="pay-price">10 HBAR</strong> per probe</dd></div>
+      </dl>
+      <p class="pay__note" id="pay-note">Price is 10 HBAR while the balance is at or above the 50 HBAR reserve, and 15 HBAR below it.</p>
+    </aside>
+  </section>
 
-    function hbar(value) {
-      return value === undefined || value === null || value === "" ? "—" : escapeHtml(value) + " HBAR";
-    }
+  <!-- Ledger: the hero -->
+  <section class="wrap ledger" aria-labelledby="ledger-title">
+    <div class="sec-head">
+      <h2 id="ledger-title" class="sec-title">Ledger</h2>
+      <p class="sec-sub">All certified probes. <span id="ledger-note">3 incomplete rows are excluded.</span></p>
+    </div>
 
-    function formatLocal(iso) {
-      const date = new Date(iso);
-      if (Number.isNaN(date.getTime())) {
-        return "";
-      }
-      return new Intl.DateTimeFormat(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-        timeZoneName: "short",
-      }).format(date);
-    }
+    <div class="stmt">
+      <div class="stmt__row">
+        <div class="stmt__label">
+          <span class="stmt__name">Income</span>
+          <span class="stmt__how" id="income-how">36 probes at 10 HBAR</span>
+        </div>
+        <div class="stmt__num stmt__num--m"><span id="income">360.0000</span> <span class="unit">HBAR</span></div>
+      </div>
+      <div class="stmt__row">
+        <div class="stmt__label">
+          <span class="stmt__name">Costs</span>
+          <span class="stmt__how" id="costs-how">0.0771 HBAR per probe on average</span>
+        </div>
+        <div class="stmt__num stmt__num--m"><span class="minus" aria-hidden="true">&minus;</span><span id="costs">2.7773</span> <span class="unit">HBAR</span></div>
+      </div>
+      <div class="stmt__row stmt__row--net">
+        <div class="stmt__label">
+          <span class="stmt__name stmt__name--net">Net profit</span>
+          <span class="stmt__how" id="net-how">99.2% of income kept</span>
+        </div>
+        <div class="stmt__num stmt__num--xl" id="net-wrap"><span id="net-int">357</span><span class="stmt__dec" id="net-dec">.2227</span> <span class="unit">HBAR</span></div>
+      </div>
+    </div>
+  </section>
 
-    function formatUtc(iso) {
-      const date = new Date(iso);
-      if (Number.isNaN(date.getTime())) {
-        return "";
-      }
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "UTC",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      }).formatToParts(date);
-      const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
-      return get("year") + "-" + get("month") + "-" + get("day") + " " +
-        get("hour") + ":" + get("minute") + ":" + get("second") + " UTC";
-    }
+  <!-- Operations + results -->
+  <section class="wrap stats" aria-labelledby="stats-title">
+    <h2 id="stats-title" class="sr">Operations and results</h2>
+    <div class="grid">
+      <div class="cell cell--balance" id="cell-balance">
+        <p class="cell__label">HBAR balance</p>
+        <p class="cell__value"><span id="balance">487.2227</span> <span class="unit">HBAR</span></p>
+        <div class="gauge" aria-hidden="true">
+          <div class="gauge__fill" id="gauge-fill"></div>
+          <div class="gauge__tick" id="gauge-tick"><span class="gauge__label" id="gauge-label">Reserve 50</span></div>
+        </div>
+        <p class="cell__note" id="balance-note">437.2227 HBAR above the 50 HBAR reserve.</p>
+      </div>
 
-    function timeCell(iso) {
-      const local = formatLocal(iso);
-      const utc = formatUtc(iso);
-      if (!local && !utc) {
-        return "—";
-      }
-      return '<span class="time-local">' + escapeHtml(local) + '</span>' +
-        '<span class="time-utc" title="' + escapeHtml(utc) + '">' + escapeHtml(utc) + '</span>';
-    }
+      <div class="cell cell--price" id="cell-price">
+        <p class="cell__label">Current price</p>
+        <p class="cell__value"><span id="price">10</span> <span class="unit">HBAR</span></p>
+        <p class="cell__note" id="price-note">Per probe. Rises to 15 HBAR under the 50 HBAR reserve.</p>
+      </div>
 
-    function render(data) {
-      const paused = Boolean(data.treasury.paused);
-      const status = document.getElementById("status-pill");
-      status.className = "status" + (paused ? " paused" : "");
-      status.innerHTML = "<i></i> " + (paused ? "Paused" : "Live");
+      <div class="cell cell--state" id="cell-state">
+        <p class="cell__label">State</p>
+        <p class="cell__value cell__value--state"><svg class="ico ico--lg" aria-hidden="true"><use id="state-icon" href="#i-check"/></svg><span id="state-text">Active</span></p>
+        <p class="cell__note" id="state-note">Accepting paid probes.</p>
+      </div>
 
-      const operator = document.getElementById("operator-link");
-      operator.href = data.operatorHashscan;
-      operator.textContent = data.operatorId;
+      <div class="cell">
+        <p class="cell__label">Probes</p>
+        <p class="cell__value" id="probes">36</p>
+        <p class="cell__note">Certified and counted.</p>
+      </div>
+      <div class="cell cell--pass">
+        <p class="cell__label">Pass</p>
+        <p class="cell__value"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-check"/></svg><span id="pass">31</span></p>
+        <p class="cell__note" id="pass-rate">86.1% of probes.</p>
+      </div>
+      <div class="cell cell--fail">
+        <p class="cell__label">Fail</p>
+        <p class="cell__value"><svg class="ico ico--lg" aria-hidden="true"><use href="#i-x"/></svg><span id="fail">5</span></p>
+        <p class="cell__note" id="fail-rate">13.9% of probes.</p>
+      </div>
+      <div class="cell cell--incomplete">
+        <p class="cell__label">Incomplete</p>
+        <p class="cell__value" id="incomplete">3</p>
+        <p class="cell__note">Listed below, left out of every total.</p>
+      </div>
+    </div>
+  </section>
 
-      const topic = document.getElementById("topic-link");
-      topic.href = data.topicHashscan;
-      topic.textContent = data.topicId;
+  <!-- Certificates -->
+  <section class="wrap certs" id="certificates" aria-labelledby="certs-title">
+    <div class="sec-head">
+      <h2 id="certs-title" class="sec-title">Certificates</h2>
+      <p class="sec-sub" id="certs-sub">Latest 20 of 39. Each one links to its message on the HCS topic.</p>
+    </div>
 
-      document.getElementById("balance").textContent = data.treasury.balanceHbar + " HBAR";
-      document.getElementById("price").textContent = data.treasury.priceHbar + " HBAR";
-      document.getElementById("pay-price").textContent = data.treasury.priceHbar + " HBAR";
-      document.getElementById("price-hint").textContent =
-        data.treasury.priceHbar === 15
-          ? "Raised to 15 HBAR because the balance is below reserve"
-          : "Usual price is 10 HBAR; 15 HBAR if below reserve";
-      document.getElementById("reserve").textContent = data.treasury.reserveHbar + " HBAR";
-      document.getElementById("reserve-hint").textContent =
-        "Pause below " + data.treasury.minBalanceHbar + " HBAR after the next probe";
-      document.getElementById("run-state").textContent = paused ? "Paused" : "Open";
-      document.getElementById("run-hint").textContent = paused
-        ? (data.treasury.reason || "Not accepting new probes")
-        : "Accepting paid probes";
+    <div class="tablewrap">
+      <table class="ct">
+        <thead>
+          <tr>
+            <th scope="col" class="c-time">Time <span class="th-sub" id="tz-label">Local and UTC</span></th>
+            <th scope="col" class="c-target">Target URL</th>
+            <th scope="col" class="c-verdict">Verdict</th>
+            <th scope="col" class="c-num">Income</th>
+            <th scope="col" class="c-num">Cost</th>
+            <th scope="col" class="c-link">HCS message</th>
+          </tr>
+        </thead>
+        <tbody id="cert-rows"></tbody>
+      </table>
+    </div>
 
-      const banner = document.getElementById("pause-banner");
-      if (paused) {
-        banner.className = "pause-banner show";
-        banner.textContent = data.treasury.reason || "Moven is paused.";
-      } else {
-        banner.className = "pause-banner";
-        banner.textContent = "";
-      }
+    <div class="certs__foot">
+      <button type="button" class="btn" id="toggle-all" aria-expanded="false">Show all 39</button>
+      <p class="certs__legend"><span class="tag tag--incomplete">Incomplete</span> means an income or cost record is missing for that probe. The certificate itself is on chain.</p>
+    </div>
+  </section>
+</main>
 
-      document.getElementById("profit").textContent = data.totals.profitHbar + " HBAR";
-      document.getElementById("income").textContent = data.totals.incomeHbar + " HBAR";
-      document.getElementById("costs").textContent = data.totals.costsHbar + " HBAR";
-      document.getElementById("probes").textContent = String(data.totals.probes);
-      document.getElementById("probe-hint").textContent =
-        data.totals.passed + " pass / " + data.totals.failed + " fail"
-        + (data.totals.incomplete ? " · " + data.totals.incomplete + " marked incomplete" : "")
-        + " · " + data.totals.messages + " HCS messages";
+<footer class="foot">
+  <div class="wrap foot__row">
+    <p>Moven, built for ETHGlobal Agentic Markets. Testnet HBAR has no monetary value.</p>
+    <p>Amounts in HBAR. Times shown in your local zone and in UTC.</p>
+  </div>
+</footer>
 
-      const updatedLocal = data.updatedAt ? formatLocal(data.updatedAt) : "";
-      const updatedUtc = data.updatedAt ? formatUtc(data.updatedAt) : "";
-      document.getElementById("updated").textContent = updatedLocal
-        ? "Updated " + updatedLocal + (updatedUtc ? " (" + updatedUtc + ")" : "")
-        : "";
-
-      const body = document.getElementById("rows");
-      if (!data.probes.length) {
-        body.innerHTML = '<tr><td colspan="6" class="empty">No certificates on this topic yet.</td></tr>';
-        return;
-      }
-
-      body.innerHTML = data.probes.map((probe) => {
-        const verdict = probe.result
-          ? '<span class="pill ' + escapeHtml(probe.result) + '">' + escapeHtml(probe.result) + "</span>"
-          : '<span class="pill unknown">Unknown</span>';
-        const flag = probe.complete ? "" : '<span class="tag">' + escapeHtml(probe.note || "Incomplete") + "</span>";
-        const target = probe.target
-          ? '<span class="mono">' + escapeHtml(probe.target) + "</span>"
-          : "—";
-        return (
-          "<tr class=\"" + (probe.complete ? "" : "incomplete") + "\">" +
-            "<td>" + timeCell(probe.time) + "</td>" +
-            "<td>" + target + flag + "</td>" +
-            "<td>" + verdict + "</td>" +
-            "<td class=\"mono\">" + hbar(probe.incomeHbar) + "</td>" +
-            "<td class=\"mono\">" + hbar(probe.costHbar) + "</td>" +
-            "<td><a href=\"" + escapeHtml(probe.hashscan) + "\" target=\"_blank\" rel=\"noreferrer\">#" +
-              escapeHtml(probe.sequence) + "</a></td>" +
-          "</tr>"
-        );
-      }).join("");
-    }
-
-    async function refresh() {
-      try {
-        const response = await fetch("/api/dashboard", { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || "The dashboard could not be loaded.");
-        }
-        render(data);
-      } catch (error) {
-        const updated = document.getElementById("updated");
-        updated.textContent = error instanceof Error ? error.message : "Refresh failed.";
-      }
-    }
-
-    refresh();
-    setInterval(refresh, REFRESH_MS);
-  </script>
+<script src="app.js"></script>
 </body>
 </html>
