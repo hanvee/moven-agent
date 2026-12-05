@@ -2,13 +2,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from "@x402/core/http";
-import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceServer } from "@x402/express";
 import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { HBAR_ASSET, NETWORK, PROBE_PRICE_TINYBARS, tinybarsToHbarString } from "./lib/constants";
 import { loadAiConfig, loadAiCostHbar, loadServerConfig, loadTopicId } from "./lib/env";
-import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
+import { createFacilitatorClient, resolveFeePayer } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
 import { findIncomingHbarTransfer } from "./lib/mirror";
 import { certificateFailed, submitCertificateSafe } from "./lib/hcs";
@@ -67,10 +66,10 @@ export async function createMovenApp() {
   const topicId = await loadTopicId();
   const ai = loadAiConfig();
   const aiCostHbar = loadAiCostHbar();
-  const feePayer = await assertFacilitatorSupportsHedera(config.facilitatorUrl);
+  const feePayer = await resolveFeePayer(config.facilitatorUrl);
   const hederaClient = createTestnetClient(config.operatorId, config.operatorKey);
 
-  const facilitator = new HTTPFacilitatorClient({ url: config.facilitatorUrl });
+  const facilitator = createFacilitatorClient(config.facilitatorUrl);
   const resourceServer = new x402ResourceServer(facilitator).register(
     "hedera:*",
     new ExactHederaScheme(),

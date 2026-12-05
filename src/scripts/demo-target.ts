@@ -1,5 +1,4 @@
 import express from "express";
-import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import {
@@ -9,13 +8,13 @@ import {
   NETWORK,
 } from "../lib/constants";
 import { loadDemoPayTo, loadDemoTargetPort, loadFacilitatorUrl } from "../lib/env";
-import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
+import { createFacilitatorClient, resolveFeePayer } from "../lib/facilitator";
 import { isDirectRun, listenOrExplain } from "../lib/listen";
 import { assertStartupEnvironment } from "../lib/preflight";
 
 /** Build the demo target app without listening, so a host such as Vercel can serve it. */
 export async function createDemoTargetApp() {
-  await assertStartupEnvironment(process.env, { requireOperator: false });
+  await assertStartupEnvironment(process.env, { requireOperator: false, checkAi: false });
   const facilitatorUrl = loadFacilitatorUrl();
   const payTo = loadDemoPayTo();
   if (!payTo) {
@@ -23,8 +22,8 @@ export async function createDemoTargetApp() {
   }
 
   const port = loadDemoTargetPort();
-  const feePayer = await assertFacilitatorSupportsHedera(facilitatorUrl);
-  const facilitator = new HTTPFacilitatorClient({ url: facilitatorUrl });
+  const feePayer = await resolveFeePayer(facilitatorUrl);
+  const facilitator = createFacilitatorClient(facilitatorUrl);
   const resourceServer = new x402ResourceServer(facilitator).register(
     "hedera:*",
     new ExactHederaScheme(),
