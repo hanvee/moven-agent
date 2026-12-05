@@ -7,12 +7,15 @@ import { HBAR_ASSET, MAX_TARGET_PAY_TINYBARS, NETWORK, tinybarsToHbarString } fr
 import { hashscanTransactionUrl } from "./hashscan";
 import { hasMargin } from "./treasury";
 
+export type PaymentStatus = "none" | "paid" | "unknown";
+
 export type TargetProbeResult = {
   url: string;
   reached: boolean;
   charged: boolean;
   refused: boolean;
   refuseReason?: string;
+  paymentStatus?: PaymentStatus;
   status?: number;
   latencyMs: number;
   askedTinybars?: string;
