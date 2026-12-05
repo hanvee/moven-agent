@@ -19,6 +19,7 @@ import { assertHttpUrl, probeTarget, type TargetProbeResult } from "./lib/target
 import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
 import { withLastGood } from "./lib/last-good";
+import { assertStartupEnvironment } from "./lib/preflight";
 import { listenOrExplain } from "./lib/listen";
 import { buildProbePnl } from "./lib/pnl";
 
@@ -60,6 +61,7 @@ function incomingPayment(req: MovenRequest): { amountTinybars?: bigint; transact
 }
 
 async function main() {
+  await assertStartupEnvironment();
   const config = loadServerConfig();
   const topicId = await loadTopicId();
   const ai = loadAiConfig();

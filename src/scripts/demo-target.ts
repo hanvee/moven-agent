@@ -11,8 +11,10 @@ import {
 import { loadDemoPayTo, loadDemoTargetPort, loadServerConfig } from "../lib/env";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
 import { listenOrExplain } from "../lib/listen";
+import { assertStartupEnvironment } from "../lib/preflight";
 
 async function main() {
+  await assertStartupEnvironment();
   const config = loadServerConfig();
   const payTo = loadDemoPayTo();
   if (!payTo) {

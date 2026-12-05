@@ -138,11 +138,6 @@ export function loadAiConfig(): AiConfig {
   const geminiModel = optional("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
   const requested = optional("AI_PROVIDER")?.toLowerCase();
   const keys = { groqApiKey, geminiApiKey, groqModel, geminiModel };
-  if (requested && !["rules", "none", "gemini", "groq"].includes(requested)) {
-    console.warn(
-      `AI_PROVIDER="${requested}" is not recognised. Use groq, gemini, or rules. Using the default order.`,
-    );
-  }
 
   if (requested === "rules" || requested === "none") {
     return { provider: "rules", ...keys };

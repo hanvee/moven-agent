@@ -7,6 +7,7 @@ import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
 import { certificateFailed, submitCertificateSafe, type CertificateSubmitResult } from "../lib/hcs";
 import { assertHttpUrl } from "../lib/target";
 import { withLastGood } from "../lib/last-good";
+import { environmentIssues, envFileIssues } from "../lib/preflight";
 import { listenOrExplain } from "../lib/listen";
 import { listTopicMessages } from "../lib/mirror";
 import { getJsonWithRetry, withRetry } from "../lib/retry";
@@ -211,7 +212,45 @@ async function testLastGood() {
   console.log("port in use gives a clear message: ok");
 }
 
+function testEnvChecks() {
+  const good = {
+    OPERATOR_ID: "0.0.123",
+    OPERATOR_KEY: "k",
+    GROQ_API_KEY: "g",
+    AI_PROVIDER: "groq",
+  };
+  assert(environmentIssues(good).length === 0, "a good environment has no issues");
+
+  const missing = environmentIssues({});
+  assert(missing.filter((i) => i.level === "fail").length === 2, "missing operator id and key fail");
+
+  const payerHalf = environmentIssues({ ...good, PAYER_ID: "0.0.9" });
+  assert(payerHalf.some((i) => i.level === "fail" && /PAYER_ID and PAYER_KEY/.test(i.message)), "payer id without key fails");
+
+  const badIds = environmentIssues({ ...good, OPERATOR_ID: "abc", HCS_TOPIC_ID: "x", PORT: "99999", AI_COST_HBAR: "-1" });
+  assert(badIds.filter((i) => i.level === "fail").length === 4, "bad id, topic, port, and cost fail");
+
+  const typo = environmentIssues({ ...good, AI_PROVIDER: "grok" });
+  assert(typo.some((i) => i.level === "warn" && /not recognised/.test(i.message)), "provider typo warns");
+
+  const noKeys = environmentIssues({ OPERATOR_ID: "0.0.1", OPERATOR_KEY: "k" });
+  assert(noKeys.some((i) => /rule-based/.test(i.message)), "no AI keys warns about rule-based reports");
+
+  const dup = envFileIssues("PAYER_ID=\nPAYER_KEY=\nPAYER_ID=0.0.5\n", {});
+  assert(dup.some((i) => /PAYER_ID appears 2 times/.test(i.message)), "duplicate keys warn");
+
+  const shadow = envFileIssues("OPERATOR_ID=0.0.77665\n", { OPERATOR_ID: "0.0.99887" });
+  assert(shadow.some((i) => /overrides \.env/.test(i.message)), "a shell value that overrides .env warns");
+  const same = envFileIssues("OPERATOR_ID=0.0.77665\n", { OPERATOR_ID: "0.0.77665" });
+  assert(same.length === 0, "matching shell and .env values do not warn");
+
+  const text = JSON.stringify([...dup, ...shadow, ...badIds]);
+  assert(!text.includes("99887") && !text.includes("77665"), "messages never include values");
+  console.log("startup environment checks: ok");
+}
+
 async function main() {
+  testEnvChecks();
   await testLastGood();
   await testSafeSubmit();
   await testRetry();
