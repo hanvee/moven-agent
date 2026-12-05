@@ -1,3 +1,4 @@
+import express from "express";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,8 @@ import type { Client } from "@hiero-ledger/sdk";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
 import { certificateFailed, submitCertificateSafe, type CertificateSubmitResult } from "../lib/hcs";
 import { assertHttpUrl } from "../lib/target";
+import { withLastGood } from "../lib/last-good";
+import { listenOrExplain } from "../lib/listen";
 import { listTopicMessages } from "../lib/mirror";
 import { getJsonWithRetry, withRetry } from "../lib/retry";
 
@@ -159,7 +162,57 @@ async function testSafeSubmit() {
   console.log("probe url validation (used before payment): ok");
 }
 
+async function testLastGood() {
+  let mode: "ok" | "fail" | "slow" = "ok";
+  let n = 0;
+  const load = withLastGood(async () => {
+    if (mode === "fail") {
+      throw new Error("mirror down");
+    }
+    if (mode === "slow") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    n += 1;
+    return { n };
+  }, 100);
+
+  const first = await load();
+  assert(!first.stale && first.value.n === 1, "fresh value is not stale");
+  mode = "fail";
+  const second = await load();
+  assert(second.stale && second.value.n === 1 && /mirror down/.test(second.staleReason ?? ""), "failure serves the last good value");
+  mode = "slow";
+  const third = await load();
+  assert(third.stale && third.value.n === 1, "a slow source serves the last good value");
+
+  const neverLoaded = withLastGood(async () => {
+    throw new Error("down at start");
+  });
+  let threw = false;
+  try {
+    await neverLoaded();
+  } catch {
+    threw = true;
+  }
+  assert(threw, "with no good data yet, the error is reported");
+  console.log("dashboard data falls back to the last good copy: ok");
+
+  const taken = await listenOrExplain(express(), 0, "PORT");
+  const port = (taken.address() as { port: number }).port;
+  let message = "";
+  try {
+    await listenOrExplain(express(), port, "PORT");
+  } catch (error) {
+    message = error instanceof Error ? error.message : "";
+  } finally {
+    taken.close();
+  }
+  assert(/already in use/.test(message) && message.includes("PORT="), `clear port message, got: ${message}`);
+  console.log("port in use gives a clear message: ok");
+}
+
 async function main() {
+  await testLastGood();
   await testSafeSubmit();
   await testRetry();
   await testFacilitator();

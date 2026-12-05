@@ -18,6 +18,8 @@ import { reportProviderOrder, writeProbeReport } from "./lib/report";
 import { assertHttpUrl, probeTarget, type TargetProbeResult } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
 import { buildDashboardState } from "./lib/dashboard";
+import { withLastGood } from "./lib/last-good";
+import { listenOrExplain } from "./lib/listen";
 import { buildProbePnl } from "./lib/pnl";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
@@ -75,27 +77,37 @@ async function main() {
   app.use(express.json({ limit: "32kb" }));
 
   app.get("/health", async (_req, res) => {
-    const treasury = await getTreasuryState(hederaClient, config.operatorId);
-    res.json({
-      ok: true,
-      paused: treasury.paused,
-      priceHbar: treasury.priceHbar,
-      balanceHbar: treasury.balanceHbar,
-    });
+    try {
+      const treasury = await getTreasuryState(hederaClient, config.operatorId);
+      res.json({
+        ok: true,
+        paused: treasury.paused,
+        priceHbar: treasury.priceHbar,
+        balanceHbar: treasury.balanceHbar,
+      });
+    } catch {
+      res.status(503).json({ ok: false, error: "The balance could not be read right now." });
+    }
   });
 
   const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
+  // Serve the last good dashboard data if the mirror node or balance read is slow or down.
+  const loadDashboard = withLastGood(async () => {
+    const treasury = await getTreasuryState(hederaClient, config.operatorId);
+    return buildDashboardState({
+      operatorId: config.operatorId.toString(),
+      topicId,
+      treasury,
+    });
+  });
+  void loadDashboard().catch(() => undefined);
+
   app.get("/api/state", async (_req, res) => {
     try {
-      const treasury = await getTreasuryState(hederaClient, config.operatorId);
-      const data = await buildDashboardState({
-        operatorId: config.operatorId.toString(),
-        topicId,
-        treasury,
-      });
+      const { value, stale, staleReason } = await loadDashboard();
       res.set("Cache-Control", "no-store");
-      res.json(data);
+      res.json(stale ? { ...value, stale: true, staleReason } : value);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The dashboard could not be loaded.";
       res.status(502).json({ error: message });
@@ -299,19 +311,18 @@ async function main() {
     }
   });
 
-  app.listen(config.port, () => {
-    console.log(`Moven listening on http://localhost:${config.port}`);
-    console.log(`Dashboard: http://localhost:${config.port}/`);
-    console.log(`Paid endpoint: POST /probe on ${NETWORK}`);
-    console.log(`Facilitator: ${config.facilitatorUrl}`);
-    if (feePayer) {
-      console.log(`Facilitator fee payer: ${feePayer}`);
-    }
-    console.log(`Pay to: ${config.operatorId.toString()}`);
-    console.log(`HCS topic: ${topicId}`);
-    const order = reportProviderOrder(ai);
-    console.log(`Reports: ${order.length > 0 ? `${order.join(", then ")}, then rules` : "rules"}`);
-  });
+  await listenOrExplain(app, config.port, "PORT");
+  console.log(`Moven listening on http://localhost:${config.port}`);
+  console.log(`Dashboard: http://localhost:${config.port}/`);
+  console.log(`Paid endpoint: POST /probe on ${NETWORK}`);
+  console.log(`Facilitator: ${config.facilitatorUrl}`);
+  if (feePayer) {
+    console.log(`Facilitator fee payer: ${feePayer}`);
+  }
+  console.log(`Pay to: ${config.operatorId.toString()}`);
+  console.log(`HCS topic: ${topicId}`);
+  const order = reportProviderOrder(ai);
+  console.log(`Reports: ${order.length > 0 ? `${order.join(", then ")}, then rules` : "rules"}`);
 }
 
 main().catch((error) => {

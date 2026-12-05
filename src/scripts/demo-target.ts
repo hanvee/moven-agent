@@ -10,6 +10,7 @@ import {
 } from "../lib/constants";
 import { loadDemoPayTo, loadDemoTargetPort, loadServerConfig } from "../lib/env";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
+import { listenOrExplain } from "../lib/listen";
 
 async function main() {
   const config = loadServerConfig();
@@ -62,15 +63,14 @@ async function main() {
     });
   });
 
-  app.listen(port, () => {
-    console.log(`Demo target listening on http://localhost:${port}/resource`);
-    console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
-    console.log(`Pay to: ${payTo}`);
-    console.log(`Facilitator: ${config.facilitatorUrl}`);
-    if (feePayer) {
-      console.log(`Facilitator fee payer: ${feePayer}`);
-    }
-  });
+  await listenOrExplain(app, port, "DEMO_TARGET_PORT");
+  console.log(`Demo target listening on http://localhost:${port}/resource`);
+  console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
+  console.log(`Pay to: ${payTo}`);
+  console.log(`Facilitator: ${config.facilitatorUrl}`);
+  if (feePayer) {
+    console.log(`Facilitator fee payer: ${feePayer}`);
+  }
 }
 
 main().catch((error) => {
