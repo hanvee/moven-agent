@@ -13,7 +13,8 @@
     "create-payer": "tsx src/scripts/create-payer.ts",
     "demo-target": "tsx src/scripts/demo-target.ts",
     "top-up": "tsx src/scripts/top-up.ts",
-    "test:payments": "tsx src/scripts/test-payments.ts"
+    "test:payments": "tsx src/scripts/test-payments.ts",
+    "test:report": "tsx src/scripts/test-report.ts"
   },
   "engines": {
     "node": ">=20"
