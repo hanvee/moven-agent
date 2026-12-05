@@ -55,3 +55,21 @@ export const PROBE_PRICE_TINYBARS = hbarToTinybars(PROBE_PRICE_HBAR).toString();
 export const LOW_BALANCE_PRICE_TINYBARS = hbarToTinybars(LOW_BALANCE_PRICE_HBAR).toString();
 export const MAX_TARGET_PAY_TINYBARS = hbarToTinybars(MAX_TARGET_PAY_HBAR).toString();
 export const DEMO_TARGET_PRICE_TINYBARS = hbarToTinybars(DEMO_TARGET_PRICE_HBAR).toString();
+
+/** Parse an HBAR amount like "10" or "1.5". Returns undefined if the value is not a number. */
+export function parseHbarString(value: unknown): bigint | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return BigInt(Math.round(value * Number(TINYBARS_PER_HBAR)));
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const raw = value.trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(raw)) {
+    return undefined;
+  }
+  const negative = raw.startsWith("-");
+  const [wholeText, fractionText = ""] = (negative ? raw.slice(1) : raw).split(".");
+  const tinybars = BigInt(wholeText) * TINYBARS_PER_HBAR + BigInt((fractionText + "00000000").slice(0, 8));
+  return negative ? -tinybars : tinybars;
+}

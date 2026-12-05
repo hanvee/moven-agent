@@ -1,4 +1,5 @@
-const MIRROR_TX_URL = "https://testnet.mirrornode.hedera.com/api/v1/transactions";
+const MIRROR_BASE = "https://testnet.mirrornode.hedera.com";
+const MIRROR_TX_URL = `${MIRROR_BASE}/api/v1/transactions`;
 
 type MirrorTransfer = { account?: string; amount?: number | string };
 type MirrorTransaction = {
@@ -68,4 +69,36 @@ export async function findIncomingHbarTransfer(options: {
     }
   }
   return undefined;
+}
+
+export type MirrorTopicMessage = {
+  sequence_number: number;
+  consensus_timestamp: string;
+  message: string;
+  topic_id?: string;
+};
+
+/** Fetch all messages on an HCS topic from the testnet mirror node, oldest first. */
+export async function listTopicMessages(topicId: string): Promise<MirrorTopicMessage[]> {
+  const messages: MirrorTopicMessage[] = [];
+  let url: string | undefined =
+    `${MIRROR_BASE}/api/v1/topics/${encodeURIComponent(topicId)}/messages?order=asc&limit=100`;
+
+  while (url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+      throw new Error(`The mirror node returned HTTP ${response.status} when reading topic ${topicId}.`);
+    }
+    const data = (await response.json()) as {
+      messages?: MirrorTopicMessage[];
+      links?: { next?: string | null };
+    };
+    messages.push(...(data.messages ?? []));
+    url = data.links?.next || undefined;
+    if (messages.length > 1000) {
+      break;
+    }
+  }
+
+  return messages;
 }
