@@ -129,7 +129,7 @@ function toCertificate(message: MirrorTopicMessage): DashboardCertificate | unde
     keptFromPnl ??
     (feeIn !== null && payout !== null ? Math.round((feeIn - payout - (aiCost ?? 0)) * 1e8) / 1e8 : null);
   const incomplete = feeIn === null || payout === null;
-  const trustScore = optionalScore(record.trustScore);
+  const trustScore = incomplete ? null : optionalScore(record.trustScore);
   const consensusTimestamp = message.consensus_timestamp ?? "";
   const hashscanUrl = consensusTimestamp
     ? hashscanTransactionByTimestampUrl(consensusTimestamp)
