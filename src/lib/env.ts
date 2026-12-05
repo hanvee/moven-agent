@@ -8,7 +8,7 @@ import {
   DEFAULT_PROBE_URL,
   TOPIC_FILE,
 } from "./constants";
-import { DEFAULT_GEMINI_MODEL, type AiConfig } from "./report";
+import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, type AiConfig } from "./report";
 import { parsePrivateKey } from "./keys";
 
 config({ quiet: true });
@@ -87,8 +87,13 @@ export function loadTargetUrl(): string | undefined {
 }
 
 
+export function loadFacilitatorUrl(): string {
+  return optional("FACILITATOR_URL") ?? DEFAULT_FACILITATOR_URL;
+}
+
+/** On a host that injects PORT (Render sets RENDER), the demo target listens there when DEMO_TARGET_PORT is unset. */
 export function loadDemoTargetPort(): number {
-  const raw = optional("DEMO_TARGET_PORT");
+  const raw = optional("DEMO_TARGET_PORT") ?? (process.env.RENDER ? optional("PORT") : undefined);
   if (!raw) {
     return DEFAULT_DEMO_TARGET_PORT;
   }
@@ -119,16 +124,37 @@ export async function loadTopicId(): Promise<string> {
   throw new Error("Missing HCS_TOPIC_ID. Run `npm run create-topic` or set HCS_TOPIC_ID in .env.");
 }
 
+export function loadAiCostHbar(): number {
+  const raw = optional("AI_COST_HBAR");
+  if (!raw) {
+    return 0;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error("AI_COST_HBAR must be a number that is 0 or greater.");
+  }
+  return value;
+}
+
 export function loadAiConfig(): AiConfig {
-  const apiKey = optional("GEMINI_API_KEY");
-  const model = optional("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
+  const groqApiKey = optional("GROQ_API_KEY");
+  const geminiApiKey = optional("GEMINI_API_KEY");
+  const groqModel = optional("GROQ_MODEL") ?? DEFAULT_GROQ_MODEL;
+  const geminiModel = optional("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
   const requested = optional("AI_PROVIDER")?.toLowerCase();
+  const keys = { groqApiKey, geminiApiKey, groqModel, geminiModel };
 
   if (requested === "rules" || requested === "none") {
-    return { provider: "rules", model };
+    return { provider: "rules", ...keys };
   }
   if (requested === "gemini") {
-    return { provider: apiKey ? "gemini" : "rules", apiKey, model };
+    const provider = geminiApiKey ? "gemini" : groqApiKey ? "groq" : "rules";
+    return { provider, ...keys };
   }
-  return apiKey ? { provider: "gemini", apiKey, model } : { provider: "rules", model };
+  if (requested === "groq") {
+    const provider = groqApiKey ? "groq" : geminiApiKey ? "gemini" : "rules";
+    return { provider, ...keys };
+  }
+  const provider = groqApiKey ? "groq" : geminiApiKey ? "gemini" : "rules";
+  return { provider, ...keys };
 }

@@ -1,71 +1,69 @@
-import { MIN_BALANCE_HBAR, RESERVE_HBAR, parseHbarString, tinybarsToHbarString } from "./constants";
-import { hashscanAccountUrl, hashscanTopicUrl } from "./hashscan";
+import {
+  LOW_BALANCE_PRICE_HBAR,
+  PROBE_PRICE_HBAR,
+  RESERVE_HBAR,
+  TINYBARS_PER_HBAR,
+  parseHbarString,
+} from "./constants";
+import { hashscanAccountUrl, hashscanTopicUrl, hashscanTransactionByTimestampUrl } from "./hashscan";
 import { listTopicMessages, type MirrorTopicMessage } from "./mirror";
 import type { TreasuryState } from "./treasury";
 
-const WIB = "Asia/Jakarta";
-
-export type DashboardProbe = {
-  sequence: number;
+export type DashboardCertificate = {
+  seq: number;
   time: string;
-  timeWib: string;
-  target?: string;
-  result?: "pass" | "fail";
-  incomeHbar?: string;
-  costHbar?: string;
-  hashscan: string;
-  complete: boolean;
-  note?: string;
+  consensusTimestamp: string;
+  targetUrl: string;
+  verdict: "pass" | "fail";
+  incomplete: boolean;
+  income: number | null;
+  cost: number | null;
+  feeIn: number | null;
+  payout: number | null;
+  aiCost: number | null;
+  kept: number | null;
+  trustScore: number | null;
+  hashscanUrl: string;
 };
 
-export type DashboardData = {
-  operatorId: string;
-  operatorHashscan: string;
-  topicId: string;
-  topicHashscan: string;
-  treasury: {
-    balanceHbar: string;
-    priceHbar: number;
-    reserveHbar: number;
-    minBalanceHbar: number;
-    paused: boolean;
-    reason?: string;
-  };
+export type DashboardState = {
+  generatedAt: string;
+  network: "testnet";
+  operator: { account: string; hashscanUrl: string };
+  topic: { id: string; hashscanUrl: string };
+  status: "active" | "paused";
+  pausedReason: string | null;
+  balance: number;
+  reserve: number;
+  price: { current: number; base: number; underReserve: number };
   totals: {
-    incomeHbar: string;
-    costsHbar: string;
-    profitHbar: string;
+    income: number;
+    costs: number;
+    net: number;
+    feeIn: number;
+    payouts: number;
+    aiCost: number;
+    kept: number;
     probes: number;
-    passed: number;
-    failed: number;
-    messages: number;
+    pass: number;
+    fail: number;
     incomplete: number;
   };
-  probes: DashboardProbe[];
-  updatedAt: string;
-  timezone: "WIB (UTC+7)";
+  certificates: DashboardCertificate[];
 };
 
+function hbarNumber(tinybars: bigint): number {
+  return Number(tinybars) / Number(TINYBARS_PER_HBAR);
+}
+
 function consensusToDate(timestamp: string): Date {
-  const seconds = Number(timestamp.split(".")[0]);
+  const [secondsText, fractionText = ""] = timestamp.split(".");
+  const seconds = Number(secondsText);
   if (!Number.isFinite(seconds)) {
     return new Date();
   }
-  return new Date(seconds * 1000);
-}
-
-function formatWib(date: Date): string {
-  const formatted = new Intl.DateTimeFormat("en-GB", {
-    timeZone: WIB,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(date);
-  return `${formatted} WIB`;
+  const millis = Number((fractionText + "000").slice(0, 3));
+  return new Date(seconds * 1000 + (Number.isFinite(millis) ? millis : 0));
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -74,18 +72,13 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function paymentAmount(side: unknown): string | undefined {
+function paymentHbar(side: unknown): number | null {
   const record = asRecord(side);
   if (!record) {
-    return undefined;
+    return null;
   }
   const amount = parseHbarString(record.amountHbar);
-  return amount === undefined ? undefined : tinybarsToHbarString(amount);
-}
-
-function paymentHasTransaction(side: unknown): boolean {
-  const record = asRecord(side);
-  return Boolean(record?.transactionId && String(record.transactionId).trim());
+  return amount === undefined ? null : hbarNumber(amount);
 }
 
 function decodeMessage(raw: string): unknown {
@@ -97,101 +90,144 @@ function decodeMessage(raw: string): unknown {
   }
 }
 
-function toProbe(message: MirrorTopicMessage, topicId: string): DashboardProbe {
-  const hashscan = hashscanTopicUrl(topicId, message.sequence_number);
-  const time = consensusToDate(message.consensus_timestamp);
-  const base = {
-    sequence: message.sequence_number,
-    time: time.toISOString(),
-    timeWib: formatWib(time),
-    hashscan,
-  };
 
-  const decoded = decodeMessage(message.message);
-  const record = asRecord(decoded);
-  if (!record) {
-    return { ...base, complete: false, note: "This message is not valid JSON." };
-  }
-
-  if (record.type !== "moven-probe-certificate") {
-    return { ...base, complete: false, note: "This message is not a Moven probe certificate." };
-  }
-
-  const result = record.result === "pass" || record.result === "fail" ? record.result : undefined;
-  const target = typeof record.target === "string" && record.target.trim() ? record.target.trim() : undefined;
-  const payments = asRecord(record.payments);
-  const incomeHbar = paymentAmount(payments?.income);
-  const costHbar = paymentAmount(payments?.cost);
-  const complete = Boolean(result && target && incomeHbar && paymentHasTransaction(payments?.income));
-
-  let note: string | undefined;
-  if (!result || !target) {
-    note = "This early test message is missing fields from the current certificate schema.";
-  } else if (!paymentHasTransaction(payments?.income)) {
-    note = "Income transaction was not attached to this certificate.";
-  }
-
-  return { ...base, target, result, incomeHbar, costHbar, complete, note };
+function optionalHbar(value: unknown): number | null {
+  const amount = parseHbarString(value);
+  return amount === undefined ? null : hbarNumber(amount);
 }
 
-export async function buildDashboardData(options: {
+function optionalScore(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(n)) {
+    return null;
+  }
+  return Math.round(Math.min(10, Math.max(0, n)) * 10) / 10;
+}
+
+function toCertificate(message: MirrorTopicMessage): DashboardCertificate | undefined {
+  const decoded = decodeMessage(message.message);
+  const record = asRecord(decoded);
+  if (!record || record.type !== "moven-probe-certificate") {
+    return undefined;
+  }
+
+  const verdict = record.result === "pass" || record.result === "fail" ? record.result : undefined;
+  if (!verdict) {
+    return undefined;
+  }
+
+  const targetUrl = typeof record.target === "string" ? record.target.trim() : "";
+  const payments = asRecord(record.payments);
+  const pnl = asRecord(record.pnl);
+  const income = paymentHbar(payments?.income);
+  const cost = paymentHbar(payments?.cost);
+  const feeIn = optionalHbar(pnl?.feeInHbar) ?? income;
+  const payout = optionalHbar(pnl?.payoutHbar) ?? cost;
+  const aiCost = optionalHbar(pnl?.aiCostHbar);
+  const keptFromPnl = optionalHbar(pnl?.keptHbar);
+  const kept =
+    keptFromPnl ??
+    (feeIn !== null && payout !== null ? Math.round((feeIn - payout - (aiCost ?? 0)) * 1e8) / 1e8 : null);
+  const incomplete = feeIn === null || payout === null;
+  const trustScore = optionalScore(record.trustScore);
+  const consensusTimestamp = message.consensus_timestamp ?? "";
+  const hashscanUrl = consensusTimestamp
+    ? hashscanTransactionByTimestampUrl(consensusTimestamp)
+    : "";
+
+  return {
+    seq: message.sequence_number,
+    time: consensusToDate(consensusTimestamp).toISOString(),
+    consensusTimestamp,
+    targetUrl,
+    verdict,
+    incomplete,
+    income,
+    cost,
+    feeIn,
+    payout,
+    aiCost,
+    kept,
+    trustScore,
+    hashscanUrl,
+  };
+}
+
+export async function buildDashboardState(options: {
   operatorId: string;
   topicId: string;
   treasury: TreasuryState;
-}): Promise<DashboardData> {
+}): Promise<DashboardState> {
   const messages = await listTopicMessages(options.topicId);
-  const probes = messages.map((message) => toProbe(message, options.topicId)).sort((a, b) => b.sequence - a.sequence);
+  const certificates = messages
+    .map((message) => toCertificate(message))
+    .filter((row): row is DashboardCertificate => row !== undefined)
+    .sort((a, b) => b.seq - a.seq);
 
-  let income = 0n;
-  let costs = 0n;
-  let passed = 0;
-  let failed = 0;
-  let counted = 0;
+  let feeInTinybars = 0n;
+  let payoutTinybars = 0n;
+  let aiCostTinybars = 0n;
+  let keptTinybars = 0n;
+  let pass = 0;
+  let fail = 0;
   let incomplete = 0;
 
-  for (const probe of probes) {
-    if (!probe.result) {
+  for (const row of certificates) {
+    if (row.incomplete) {
       incomplete += 1;
       continue;
     }
-    counted += 1;
-    if (!probe.complete) {
-      incomplete += 1;
-    }
-    if (probe.result === "pass") {
-      passed += 1;
+    if (row.verdict === "pass") {
+      pass += 1;
     } else {
-      failed += 1;
+      fail += 1;
     }
-    income += parseHbarString(probe.incomeHbar) ?? 0n;
-    costs += parseHbarString(probe.costHbar) ?? 0n;
+    feeInTinybars += parseHbarString(row.feeIn) ?? 0n;
+    payoutTinybars += parseHbarString(row.payout) ?? 0n;
+    aiCostTinybars += parseHbarString(row.aiCost ?? 0) ?? 0n;
+    keptTinybars += parseHbarString(row.kept) ?? 0n;
   }
 
+  const feeIn = hbarNumber(feeInTinybars);
+  const payouts = hbarNumber(payoutTinybars);
+  const aiCost = hbarNumber(aiCostTinybars);
+  const kept = hbarNumber(keptTinybars);
+  const income = feeIn;
+  const costs = payouts;
+
   return {
-    operatorId: options.operatorId,
-    operatorHashscan: hashscanAccountUrl(options.operatorId),
-    topicId: options.topicId,
-    topicHashscan: hashscanTopicUrl(options.topicId),
-    treasury: {
-      balanceHbar: options.treasury.balanceHbar,
-      priceHbar: options.treasury.priceHbar,
-      reserveHbar: RESERVE_HBAR,
-      minBalanceHbar: MIN_BALANCE_HBAR,
-      paused: options.treasury.paused,
-      reason: options.treasury.reason,
+    generatedAt: new Date().toISOString(),
+    network: "testnet",
+    operator: {
+      account: options.operatorId,
+      hashscanUrl: hashscanAccountUrl(options.operatorId),
+    },
+    topic: {
+      id: options.topicId,
+      hashscanUrl: hashscanTopicUrl(options.topicId),
+    },
+    status: options.treasury.paused ? "paused" : "active",
+    pausedReason: options.treasury.reason ?? null,
+    balance: hbarNumber(options.treasury.balanceTinybars),
+    reserve: RESERVE_HBAR,
+    price: {
+      current: options.treasury.priceHbar,
+      base: PROBE_PRICE_HBAR,
+      underReserve: LOW_BALANCE_PRICE_HBAR,
     },
     totals: {
-      incomeHbar: tinybarsToHbarString(income),
-      costsHbar: tinybarsToHbarString(costs),
-      profitHbar: tinybarsToHbarString(income - costs),
-      probes: counted,
-      passed,
-      failed,
-      messages: messages.length,
+      income,
+      costs,
+      net: kept,
+      feeIn,
+      payouts,
+      aiCost,
+      kept,
+      probes: pass + fail,
+      pass,
+      fail,
       incomplete,
     },
-    probes,
-    updatedAt: new Date().toISOString(),
-    timezone: "WIB (UTC+7)",
+    certificates,
   };
 }

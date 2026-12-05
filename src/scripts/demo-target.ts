@@ -8,25 +8,29 @@ import {
   HBAR_ASSET,
   NETWORK,
 } from "../lib/constants";
-import { loadDemoPayTo, loadDemoTargetPort, loadServerConfig } from "../lib/env";
+import { loadDemoPayTo, loadDemoTargetPort, loadFacilitatorUrl } from "../lib/env";
 import { assertFacilitatorSupportsHedera } from "../lib/facilitator";
+import { listenOrExplain } from "../lib/listen";
+import { assertStartupEnvironment } from "../lib/preflight";
 
 async function main() {
-  const config = loadServerConfig();
+  await assertStartupEnvironment(process.env, { requireOperator: false });
+  const facilitatorUrl = loadFacilitatorUrl();
   const payTo = loadDemoPayTo();
   if (!payTo) {
     throw new Error("Set PAYER_ID or DEMO_PAY_TO so the demo target has an account to receive payment.");
   }
 
   const port = loadDemoTargetPort();
-  const feePayer = await assertFacilitatorSupportsHedera(config.facilitatorUrl);
-  const facilitator = new HTTPFacilitatorClient({ url: config.facilitatorUrl });
+  const feePayer = await assertFacilitatorSupportsHedera(facilitatorUrl);
+  const facilitator = new HTTPFacilitatorClient({ url: facilitatorUrl });
   const resourceServer = new x402ResourceServer(facilitator).register(
     "hedera:*",
     new ExactHederaScheme(),
   );
 
   const app = express();
+  app.set("trust proxy", true);
   app.use(express.json({ limit: "16kb" }));
 
   app.get("/health", (_req, res) => {
@@ -52,6 +56,7 @@ async function main() {
   );
 
   app.post("/resource", (req, res) => {
+    console.log(`Paid request received: ${DEMO_TARGET_PRICE_HBAR} HBAR from ${req.body?.source ?? "unknown"}`);
     res.json({
       ok: true,
       service: "moven-demo-target",
@@ -61,15 +66,14 @@ async function main() {
     });
   });
 
-  app.listen(port, () => {
-    console.log(`Demo target listening on http://localhost:${port}/resource`);
-    console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
-    console.log(`Pay to: ${payTo}`);
-    console.log(`Facilitator: ${config.facilitatorUrl}`);
-    if (feePayer) {
-      console.log(`Facilitator fee payer: ${feePayer}`);
-    }
-  });
+  await listenOrExplain(app, port, "DEMO_TARGET_PORT");
+  console.log(`Demo target listening on http://localhost:${port}/resource`);
+  console.log(`Charge: ${DEMO_TARGET_PRICE_HBAR} HBAR on ${NETWORK}`);
+  console.log(`Pay to: ${payTo}`);
+  console.log(`Facilitator: ${facilitatorUrl}`);
+  if (feePayer) {
+    console.log(`Facilitator fee payer: ${feePayer}`);
+  }
 }
 
 main().catch((error) => {

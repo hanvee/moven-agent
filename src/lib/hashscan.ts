@@ -2,9 +2,13 @@ export function hashscanAccountUrl(accountId: string): string {
   return `https://hashscan.io/testnet/account/${accountId}`;
 }
 
-export function hashscanTopicUrl(topicId: string, sequence?: string | number): string {
-  const base = `https://hashscan.io/testnet/topic/${topicId}`;
-  return sequence === undefined ? base : `${base}/${sequence}`;
+export function hashscanTopicUrl(topicId: string): string {
+  return `https://hashscan.io/testnet/topic/${topicId}`;
+}
+
+/** HashScan shows an HCS message on the transaction page for its consensus timestamp. */
+export function hashscanTransactionByTimestampUrl(consensusTimestamp: string): string {
+  return `https://hashscan.io/testnet/transaction/${consensusTimestamp}`;
 }
 
 export function hashscanTransactionUrl(transactionId: string): string {

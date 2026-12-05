@@ -1,4 +1,6 @@
-const MIRROR_BASE = "https://testnet.mirrornode.hedera.com";
+import { fetchWithTimeout, getJsonWithRetry } from "./retry";
+
+export const MIRROR_BASE = "https://testnet.mirrornode.hedera.com";
 const MIRROR_TX_URL = `${MIRROR_BASE}/api/v1/transactions`;
 
 type MirrorTransfer = { account?: string; amount?: number | string };
@@ -8,7 +10,11 @@ type MirrorTransaction = {
   transfers?: MirrorTransfer[];
 };
 
-function isRecent(timestamp: string | undefined, maxAgeSeconds: number): boolean {
+function isRecent(
+  timestamp: string | undefined,
+  maxAgeSeconds: number,
+  sinceSeconds?: number,
+): boolean {
   if (!timestamp) {
     return false;
   }
@@ -17,7 +23,13 @@ function isRecent(timestamp: string | undefined, maxAgeSeconds: number): boolean
     return false;
   }
   const age = Date.now() / 1000 - consensusSeconds;
-  return age >= 0 && age <= maxAgeSeconds;
+  if (age < 0 || age > maxAgeSeconds) {
+    return false;
+  }
+  if (sinceSeconds !== undefined && consensusSeconds < sinceSeconds) {
+    return false;
+  }
+  return true;
 }
 
 
@@ -37,6 +49,7 @@ export async function findIncomingHbarTransfer(options: {
   attempts?: number;
   delayMs?: number;
   maxAgeSeconds?: number;
+  sinceSeconds?: number;
 }): Promise<string | undefined> {
   const attempts = options.attempts ?? 15;
   const delayMs = options.delayMs ?? 1000;
@@ -44,8 +57,13 @@ export async function findIncomingHbarTransfer(options: {
   const url = `${MIRROR_TX_URL}?account.id=${encodeURIComponent(options.creditAccount)}&transactiontype=cryptotransfer&result=success&order=desc&limit=10`;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const response = await fetch(url);
-    if (response.ok) {
+    let response: Response | undefined;
+    try {
+      response = await fetchWithTimeout(url, {}, 8_000);
+    } catch {
+      // A slow or failed mirror read counts as "not found yet" and is retried.
+    }
+    if (response?.ok) {
       const data = (await response.json()) as { transactions?: MirrorTransaction[] };
       for (const tx of data.transactions ?? []) {
         const transfers = tx.transfers ?? [];
@@ -59,7 +77,7 @@ export async function findIncomingHbarTransfer(options: {
             (item) =>
               item.account === options.debitAccount && BigInt(item.amount ?? 0) === -options.amountTinybars,
           );
-        if (credited && debited && tx.transaction_id && isRecent(tx.consensus_timestamp, maxAgeSeconds)) {
+        if (credited && debited && tx.transaction_id && isRecent(tx.consensus_timestamp, maxAgeSeconds, options.sinceSeconds)) {
           return toConsensusId(tx.transaction_id);
         }
       }
@@ -76,6 +94,68 @@ export type MirrorTopicMessage = {
   consensus_timestamp: string;
   message: string;
   topic_id?: string;
+  chunk_info?: {
+    number?: number;
+    total?: number;
+    initial_transaction_id?: {
+      account_id?: string;
+      transaction_valid_start?: string;
+      nonce?: number;
+    };
+  };
+};
+
+function chunkKey(message: MirrorTopicMessage): string | undefined {
+  const info = message.chunk_info;
+  const total = info?.total ?? 1;
+  if (!info || total <= 1) {
+    return undefined;
+  }
+  const id = info.initial_transaction_id ?? {};
+  return `${id.account_id ?? ""}@${id.transaction_valid_start ?? ""}/${id.nonce ?? 0}`;
+}
+
+/** Join chunked HCS messages so a certificate posted in parts can be read as one record. */
+export function assembleTopicMessages(messages: MirrorTopicMessage[]): MirrorTopicMessage[] {
+  const assembled: MirrorTopicMessage[] = [];
+  const pending = new Map<string, MirrorTopicMessage[]>();
+
+  for (const message of messages) {
+    const key = chunkKey(message);
+    if (!key) {
+      assembled.push(message);
+      continue;
+    }
+    const group = pending.get(key) ?? [];
+    group.push(message);
+    pending.set(key, group);
+    const total = message.chunk_info?.total ?? group.length;
+    if (group.length < total) {
+      continue;
+    }
+    const ordered = [...group].sort(
+      (a, b) => (a.chunk_info?.number ?? 0) - (b.chunk_info?.number ?? 0),
+    );
+    const complete = ordered.length === total && ordered.every((part, index) => (part.chunk_info?.number ?? 0) === index + 1);
+    if (!complete) {
+      continue;
+    }
+    const first = ordered[0];
+    assembled.push({
+      sequence_number: first.sequence_number,
+      consensus_timestamp: first.consensus_timestamp,
+      message: Buffer.concat(ordered.map((part) => Buffer.from(part.message, "base64"))).toString("base64"),
+      topic_id: first.topic_id,
+    });
+    pending.delete(key);
+  }
+
+  return assembled;
+}
+
+type TopicPage = {
+  messages?: MirrorTopicMessage[];
+  links?: { next?: string | null };
 };
 
 /** Fetch all messages on an HCS topic from the testnet mirror node, oldest first. */
@@ -85,20 +165,38 @@ export async function listTopicMessages(topicId: string): Promise<MirrorTopicMes
     `${MIRROR_BASE}/api/v1/topics/${encodeURIComponent(topicId)}/messages?order=asc&limit=100`;
 
   while (url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) {
-      throw new Error(`The mirror node returned HTTP ${response.status} when reading topic ${topicId}.`);
-    }
-    const data = (await response.json()) as {
-      messages?: MirrorTopicMessage[];
-      links?: { next?: string | null };
-    };
+    const data: TopicPage = await getJsonWithRetry<TopicPage>(url, { attempts: 3, delayMs: 700 }).catch((error) => {
+      const detail = error instanceof Error ? error.message : "request failed";
+      throw new Error(`The mirror node could not be read for topic ${topicId} (${detail}).`);
+    });
     messages.push(...(data.messages ?? []));
-    url = data.links?.next || undefined;
+    const next: string | null | undefined = data.links?.next;
+    url = next ? (next.startsWith("/") ? `${MIRROR_BASE}${next}` : next) : undefined;
     if (messages.length > 1000) {
       break;
     }
   }
 
-  return messages;
+  return assembleTopicMessages(messages);
+}
+
+/** Find a recent successful HBAR transfer from debitAccount to creditAccount for the exact amount. */
+export async function findOutgoingHbarTransfer(options: {
+  debitAccount: string;
+  creditAccount: string;
+  amountTinybars: bigint;
+  attempts?: number;
+  delayMs?: number;
+  maxAgeSeconds?: number;
+  sinceSeconds?: number;
+}): Promise<string | undefined> {
+  return findIncomingHbarTransfer({
+    creditAccount: options.creditAccount,
+    debitAccount: options.debitAccount,
+    amountTinybars: options.amountTinybars,
+    attempts: options.attempts,
+    delayMs: options.delayMs,
+    maxAgeSeconds: options.maxAgeSeconds,
+    sinceSeconds: options.sinceSeconds,
+  });
 }

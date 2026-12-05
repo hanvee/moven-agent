@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -7,18 +6,22 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer, x402HTTPResourceServer, x402ResourceServer } from "@x402/express";
 import type { RoutesConfig } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
-import { HBAR_ASSET, NETWORK, tinybarsToHbarString } from "./lib/constants";
-import { loadAiConfig, loadServerConfig, loadTopicId } from "./lib/env";
+import { HBAR_ASSET, NETWORK, PROBE_PRICE_TINYBARS, tinybarsToHbarString } from "./lib/constants";
+import { loadAiConfig, loadAiCostHbar, loadServerConfig, loadTopicId } from "./lib/env";
 import { assertFacilitatorSupportsHedera } from "./lib/facilitator";
 import { hashscanTransactionUrl } from "./lib/hashscan";
 import { findIncomingHbarTransfer } from "./lib/mirror";
-import { submitCertificate } from "./lib/hcs";
+import { certificateFailed, submitCertificateSafe } from "./lib/hcs";
 import { createTestnetClient } from "./lib/hedera";
 import { recordProbe } from "./lib/ledger";
-import { writeProbeReport } from "./lib/report";
-import { assertHttpUrl, probeTarget } from "./lib/target";
+import { reportProviderOrder, writeProbeReport } from "./lib/report";
+import { assertHttpUrl, probeTarget, type TargetProbeResult } from "./lib/target";
 import { getTreasuryState } from "./lib/treasury";
-import { buildDashboardData } from "./lib/dashboard";
+import { buildDashboardState } from "./lib/dashboard";
+import { withLastGood } from "./lib/last-good";
+import { assertStartupEnvironment } from "./lib/preflight";
+import { listenOrExplain } from "./lib/listen";
+import { buildProbePnl } from "./lib/pnl";
 
 type MovenRequest = express.Request & { movenIncomeTx?: string; movenIncomeAmount?: string };
 
@@ -58,9 +61,11 @@ function incomingPayment(req: MovenRequest): { amountTinybars?: bigint; transact
 }
 
 async function main() {
+  await assertStartupEnvironment();
   const config = loadServerConfig();
   const topicId = await loadTopicId();
   const ai = loadAiConfig();
+  const aiCostHbar = loadAiCostHbar();
   const feePayer = await assertFacilitatorSupportsHedera(config.facilitatorUrl);
   const hederaClient = createTestnetClient(config.operatorId, config.operatorKey);
 
@@ -71,43 +76,59 @@ async function main() {
   );
 
   const app = express();
+  app.set("trust proxy", true);
   app.use(express.json({ limit: "32kb" }));
 
   app.get("/health", async (_req, res) => {
-    const treasury = await getTreasuryState(hederaClient, config.operatorId);
-    res.json({
-      ok: true,
-      paused: treasury.paused,
-      priceHbar: treasury.priceHbar,
-      balanceHbar: treasury.balanceHbar,
-    });
-  });
-
-  const dashboardPage = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "index.html");
-
-  app.get("/api/dashboard", async (_req, res) => {
     try {
       const treasury = await getTreasuryState(hederaClient, config.operatorId);
-      const data = await buildDashboardData({
-        operatorId: config.operatorId.toString(),
-        topicId,
-        treasury,
+      res.json({
+        ok: true,
+        paused: treasury.paused,
+        priceHbar: treasury.priceHbar,
+        balanceHbar: treasury.balanceHbar,
       });
+    } catch {
+      res.status(503).json({ ok: false, error: "The balance could not be read right now." });
+    }
+  });
+
+  const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
+
+  // Serve the last good dashboard data if the mirror node or balance read is slow or down.
+  const loadDashboard = withLastGood(async () => {
+    const treasury = await getTreasuryState(hederaClient, config.operatorId);
+    return buildDashboardState({
+      operatorId: config.operatorId.toString(),
+      topicId,
+      treasury,
+    });
+  });
+  void loadDashboard().catch(() => undefined);
+
+  app.get("/api/state", async (_req, res) => {
+    try {
+      const { value, stale, staleReason } = await loadDashboard();
       res.set("Cache-Control", "no-store");
-      res.json(data);
+      res.json(stale ? { ...value, stale: true, staleReason } : value);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The dashboard could not be loaded.";
       res.status(502).json({ error: message });
     }
   });
 
-  app.get("/", async (_req, res) => {
-    res.type("html").send(await readFile(dashboardPage, "utf8"));
-  });
+  app.use(express.static(publicDir));
 
   app.use(async (req, res, next) => {
     if (req.method !== "POST" || req.path !== "/probe") {
       next();
+      return;
+    }
+    try {
+      assertHttpUrl(String(req.body?.url ?? ""));
+    } catch (error) {
+      // Reject a bad url before any payment is taken.
+      res.status(400).json({ error: error instanceof Error ? error.message : "The target url is not valid." });
       return;
     }
     const treasury = await getTreasuryState(hederaClient, config.operatorId);
@@ -165,8 +186,14 @@ async function main() {
     try {
       const targetUrl = assertHttpUrl(String(req.body?.url ?? ""));
       const payment = incomingPayment(req);
-      const treasury = await getTreasuryState(hederaClient, config.operatorId);
-      const ourPriceTinybars = payment.amountTinybars ?? BigInt(treasury.priceTinybars);
+      let ourPriceTinybars = payment.amountTinybars;
+      if (ourPriceTinybars === undefined) {
+        try {
+          ourPriceTinybars = BigInt((await getTreasuryState(hederaClient, config.operatorId)).priceTinybars);
+        } catch {
+          ourPriceTinybars = BigInt(PROBE_PRICE_TINYBARS);
+        }
+      }
       if (!payment.transactionId) {
         payment.transactionId = await findIncomingHbarTransfer({
           creditAccount: config.operatorId.toString(),
@@ -174,15 +201,39 @@ async function main() {
         });
       }
 
-      const target = await probeTarget({
-        url: targetUrl,
-        operatorId: config.operatorId,
-        operatorKey: config.operatorKey,
-        ourPriceTinybars,
-      });
+      // The caller has already paid, so a probe error must still end in a report and certificate.
+      let target: TargetProbeResult;
+      try {
+        target = await probeTarget({
+          url: targetUrl,
+          operatorId: config.operatorId,
+          operatorKey: config.operatorKey,
+          ourPriceTinybars,
+        });
+      } catch (error) {
+        console.warn(`Probe failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        target = {
+          url: targetUrl,
+          reached: false,
+          charged: false,
+          refused: false,
+          latencyMs: 0,
+          error: "The probe could not finish.",
+        };
+      }
       const report = await writeProbeReport(target, ai);
-      const costsTinybars = BigInt(target.paidTinybars ?? "0");
-      const ledger = await recordProbe(ourPriceTinybars, costsTinybars);
+      const payoutTinybars = target.paidTinybars ? BigInt(target.paidTinybars) : null;
+      let ledger: Awaited<ReturnType<typeof recordProbe>> | undefined;
+      try {
+        ledger = await recordProbe(ourPriceTinybars, payoutTinybars ?? 0n);
+      } catch (error) {
+        console.warn(`Ledger file not updated: ${error instanceof Error ? error.message : "unknown error"}`);
+      }
+      const pnl = buildProbePnl({
+        feeInTinybars: ourPriceTinybars,
+        payoutTinybars,
+        aiCostHbar,
+      });
 
       const certificate = {
         type: "moven-probe-certificate",
@@ -191,7 +242,12 @@ async function main() {
         target: targetUrl,
         result: report.result,
         report: report.summary,
+        summary: report.summary,
         provider: report.provider,
+        model: report.model,
+        trustScore: report.trustScore,
+        checks: report.checks,
+        fixes: report.fixes,
         payments: {
           income: {
             amountHbar: tinybarsToHbarString(ourPriceTinybars),
@@ -205,32 +261,52 @@ async function main() {
                 hashscan: target.paymentHashscan,
               }
             : null,
+          payoutStatus: target.paymentStatus ?? (target.paidTinybars ? "paid" : "none"),
         },
-        running: {
-          incomeHbar: ledger.incomeHbar,
-          costsHbar: ledger.costsHbar,
-          profitHbar: ledger.profitHbar,
-          probes: ledger.probes,
-        },
+        pnl,
+        running: ledger
+          ? {
+              incomeHbar: ledger.incomeHbar,
+              costsHbar: ledger.costsHbar,
+              profitHbar: ledger.profitHbar,
+              probes: ledger.probes,
+            }
+          : undefined,
       };
 
-      const hcs = await submitCertificate(hederaClient, topicId, certificate);
-      const after = await getTreasuryState(hederaClient, config.operatorId);
+      const hcs = await submitCertificateSafe(hederaClient, topicId, certificate);
+      if (certificateFailed(hcs)) {
+        console.warn(`Certificate not posted: ${hcs.error}`);
+      }
+      let after: Awaited<ReturnType<typeof getTreasuryState>> | undefined;
+      try {
+        after = await getTreasuryState(hederaClient, config.operatorId);
+      } catch {
+        // The balance is a nice-to-have in the response.
+      }
 
       res.json({
         ok: report.result === "pass",
         result: report.result,
         report: report.summary,
+        summary: report.summary,
         provider: report.provider,
+        model: report.model,
+        trustScore: report.trustScore,
+        checks: report.checks,
+        fixes: report.fixes,
         target,
         payments: certificate.payments,
+        pnl,
         running: certificate.running,
         hcs,
-        treasury: {
-          balanceHbar: after.balanceHbar,
-          priceHbar: after.priceHbar,
-          paused: after.paused,
-        },
+        treasury: after
+          ? {
+              balanceHbar: after.balanceHbar,
+              priceHbar: after.priceHbar,
+              paused: after.paused,
+            }
+          : undefined,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "The probe failed.";
@@ -238,18 +314,18 @@ async function main() {
     }
   });
 
-  app.listen(config.port, () => {
-    console.log(`Moven listening on http://localhost:${config.port}`);
-    console.log(`Dashboard: http://localhost:${config.port}/`);
-    console.log(`Paid endpoint: POST /probe on ${NETWORK}`);
-    console.log(`Facilitator: ${config.facilitatorUrl}`);
-    if (feePayer) {
-      console.log(`Facilitator fee payer: ${feePayer}`);
-    }
-    console.log(`Pay to: ${config.operatorId.toString()}`);
-    console.log(`HCS topic: ${topicId}`);
-    console.log(`Reports: ${ai.provider}`);
-  });
+  await listenOrExplain(app, config.port, "PORT");
+  console.log(`Moven listening on http://localhost:${config.port}`);
+  console.log(`Dashboard: http://localhost:${config.port}/`);
+  console.log(`Paid endpoint: POST /probe on ${NETWORK}`);
+  console.log(`Facilitator: ${config.facilitatorUrl}`);
+  if (feePayer) {
+    console.log(`Facilitator fee payer: ${feePayer}`);
+  }
+  console.log(`Pay to: ${config.operatorId.toString()}`);
+  console.log(`HCS topic: ${topicId}`);
+  const order = reportProviderOrder(ai);
+  console.log(`Reports: ${order.length > 0 ? `${order.join(", then ")}, then rules` : "rules"}`);
 }
 
 main().catch((error) => {

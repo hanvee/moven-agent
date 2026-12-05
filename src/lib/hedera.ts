@@ -1,4 +1,5 @@
 import { Client, MirrorNodeAccountBalanceQuery, type AccountId, type Hbar, type PrivateKey } from "@hiero-ledger/sdk";
+import { withRetry } from "./retry";
 
 export function createTestnetClient(operatorId: AccountId, operatorKey: PrivateKey): Client {
   const client = Client.forTestnet();
@@ -7,7 +8,10 @@ export function createTestnetClient(operatorId: AccountId, operatorKey: PrivateK
 }
 
 export async function getHbarBalance(client: Client, accountId: AccountId): Promise<Hbar> {
-  const balance = await new MirrorNodeAccountBalanceQuery().setAccountId(accountId).execute(client);
+  const balance = await withRetry(
+    () => new MirrorNodeAccountBalanceQuery().setAccountId(accountId).execute(client),
+    { attempts: 3, delayMs: 500 },
+  );
   return balance.hbars;
 }
 
