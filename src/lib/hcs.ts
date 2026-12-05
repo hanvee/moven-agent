@@ -29,7 +29,7 @@ export async function submitCertificate(
     topicId,
     sequence,
     transactionId,
-    hashscanTopic: hashscanTopicUrl(topicId, sequence),
+    hashscanTopic: hashscanTopicUrl(topicId),
     hashscanTransaction: hashscanTransactionUrl(transactionId),
   };
 }

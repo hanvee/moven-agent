@@ -1,5 +1,5 @@
 import { MIN_BALANCE_HBAR, RESERVE_HBAR, parseHbarString, tinybarsToHbarString } from "./constants";
-import { hashscanAccountUrl, hashscanTopicUrl } from "./hashscan";
+import { hashscanAccountUrl, hashscanTopicUrl, hashscanTransactionByTimestampUrl } from "./hashscan";
 import { listTopicMessages, type MirrorTopicMessage } from "./mirror";
 import type { TreasuryState } from "./treasury";
 
@@ -81,7 +81,9 @@ function decodeMessage(raw: string): unknown {
 }
 
 function toProbe(message: MirrorTopicMessage, topicId: string): DashboardProbe {
-  const hashscan = hashscanTopicUrl(topicId, message.sequence_number);
+  const hashscan = message.consensus_timestamp
+    ? hashscanTransactionByTimestampUrl(message.consensus_timestamp)
+    : hashscanTopicUrl(topicId);
   const time = consensusToDate(message.consensus_timestamp);
   const base = {
     sequence: message.sequence_number,
