@@ -1,15 +1,57 @@
 export const NETWORK = "hedera:testnet";
 export const HBAR_ASSET = "0.0.0";
 
-/** Probe price in HBAR. Later this may rise to 15 when the reserve is low. */
+/** 1 HBAR = 100,000,000 tinybars */
+export const TINYBARS_PER_HBAR = 100_000_000n;
+
+/** Normal probe price, in HBAR. */
 export const PROBE_PRICE_HBAR = 10;
 
-/** 1 HBAR = 100,000,000 tinybars */
-export const PROBE_PRICE_TINYBARS = "1000000000";
+/** Price when the operator balance is below the reserve. */
+export const LOW_BALANCE_PRICE_HBAR = 15;
 
-/** Verified to advertise hedera:testnet and native HBAR (asset 0.0.0). */
+/** Raise the probe price when the operator balance is below this, in HBAR. */
+export const RESERVE_HBAR = 50;
+
+/** Pause if the next probe would leave the operator below this, in HBAR. */
+export const MIN_BALANCE_HBAR = 10;
+
+/** Maximum Moven will pay a target endpoint, in HBAR. */
+export const MAX_TARGET_PAY_HBAR = 2;
+
+/** Conservative fee allowance used in margin and pause checks, in HBAR. */
+export const EST_FEES_HBAR = 0.1;
+
+/** Amount sent to a new payer account, in HBAR. */
+export const PAYER_FUND_HBAR = 50;
+
+/** Demo target charge, in HBAR. */
+export const DEMO_TARGET_PRICE_HBAR = 1;
+
 export const DEFAULT_FACILITATOR_URL = "https://api.testnet.blocky402.com";
 
 export const DEFAULT_PORT = 3000;
+export const DEFAULT_DEMO_TARGET_PORT = 3011;
 export const DEFAULT_PROBE_URL = "http://localhost:3000/probe";
+export const DEFAULT_DEMO_TARGET_URL = "http://localhost:3011/resource";
 export const TOPIC_FILE = "data/topic.json";
+export const LEDGER_FILE = "data/ledger.json";
+
+export function hbarToTinybars(hbar: number): bigint {
+  return BigInt(Math.round(hbar * Number(TINYBARS_PER_HBAR)));
+}
+
+export function tinybarsToHbarString(tinybars: bigint): string {
+  const negative = tinybars < 0n;
+  const value = negative ? -tinybars : tinybars;
+  const whole = value / TINYBARS_PER_HBAR;
+  const fraction = value % TINYBARS_PER_HBAR;
+  const fractionText = fraction.toString().padStart(8, "0").replace(/0+$/, "");
+  const rendered = fractionText.length > 0 ? `${whole}.${fractionText}` : `${whole}`;
+  return negative ? `-${rendered}` : rendered;
+}
+
+export const PROBE_PRICE_TINYBARS = hbarToTinybars(PROBE_PRICE_HBAR).toString();
+export const LOW_BALANCE_PRICE_TINYBARS = hbarToTinybars(LOW_BALANCE_PRICE_HBAR).toString();
+export const MAX_TARGET_PAY_TINYBARS = hbarToTinybars(MAX_TARGET_PAY_HBAR).toString();
+export const DEMO_TARGET_PRICE_TINYBARS = hbarToTinybars(DEMO_TARGET_PRICE_HBAR).toString();

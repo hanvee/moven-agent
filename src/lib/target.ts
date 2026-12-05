@@ -1,0 +1,232 @@
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import type { PaymentRequired } from "@x402/core/types";
+import { createClientHederaSigner } from "@x402/hedera";
+import { ExactHederaScheme } from "@x402/hedera/exact/client";
+import type { AccountId, PrivateKey } from "@hiero-ledger/sdk";
+import { HBAR_ASSET, MAX_TARGET_PAY_TINYBARS, NETWORK, tinybarsToHbarString } from "./constants";
+import { hashscanTransactionUrl } from "./hashscan";
+import { hasMargin } from "./treasury";
+
+export type TargetProbeResult = {
+  url: string;
+  reached: boolean;
+  charged: boolean;
+  refused: boolean;
+  refuseReason?: string;
+  status?: number;
+  latencyMs: number;
+  askedTinybars?: string;
+  askedHbar?: string;
+  paidTinybars?: string;
+  paidHbar?: string;
+  paymentTxId?: string;
+  paymentHashscan?: string;
+  body?: unknown;
+  error?: string;
+};
+
+function parseAskedAmount(paymentRequired: unknown): bigint | undefined {
+  if (!paymentRequired || typeof paymentRequired !== "object") {
+    return undefined;
+  }
+  const accepts = (paymentRequired as { accepts?: Array<{ amount?: string }> }).accepts;
+  const amount = accepts?.[0]?.amount;
+  return amount ? BigInt(amount) : undefined;
+}
+
+export function assertHttpUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("The target url is not valid.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("The target url must start with http:// or https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("The target url must not include a username or password.");
+  }
+  return parsed.toString();
+}
+
+export async function probeTarget(options: {
+  url: string;
+  operatorId: AccountId;
+  operatorKey: PrivateKey;
+  ourPriceTinybars: bigint;
+}): Promise<TargetProbeResult> {
+  const url = assertHttpUrl(options.url);
+  const started = Date.now();
+  const base: TargetProbeResult = { url, reached: false, charged: false, refused: false, latencyMs: 0 };
+
+  const finish = (result: Partial<TargetProbeResult>): TargetProbeResult => ({
+    ...base,
+    ...result,
+    latencyMs: Date.now() - started,
+  });
+
+  const signer = createClientHederaSigner(options.operatorId.toString(), options.operatorKey, {
+    network: NETWORK,
+  });
+  const client = new x402Client()
+    .register("hedera:*", new ExactHederaScheme(signer))
+    .setSpendControls({
+      allowedAssets: [
+        {
+          network: NETWORK,
+          asset: HBAR_ASSET,
+          maxAmountPerPayment: MAX_TARGET_PAY_TINYBARS,
+        },
+      ],
+    });
+  const httpClient = new x402HTTPClient(client);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "moven" }),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The target endpoint could not be reached.";
+    return finish({ reached: false, error: message });
+  }
+
+  if (response.status !== 402) {
+    const body = await readBody(response);
+    return finish({
+      reached: true,
+      charged: false,
+      refused: true,
+      refuseReason: "The target did not require an x402 payment.",
+      status: response.status,
+      body,
+    });
+  }
+
+  let paymentRequired: PaymentRequired;
+  try {
+    paymentRequired = httpClient.getPaymentRequiredResponse((name) => response.headers.get(name));
+  } catch (error) {
+    return finish({
+      reached: true,
+      charged: false,
+      refused: true,
+      refuseReason: "The target returned 402 without valid payment requirements.",
+      status: 402,
+      error: error instanceof Error ? error.message : undefined,
+    });
+  }
+
+  const asked = parseAskedAmount(paymentRequired);
+  if (asked === undefined) {
+    return finish({
+      reached: true,
+      charged: false,
+      refused: true,
+      refuseReason: "The target did not advertise a payment amount.",
+      status: 402,
+    });
+  }
+
+  const askedFields = {
+    askedTinybars: asked.toString(),
+    askedHbar: tinybarsToHbarString(asked),
+  };
+
+  if (asked > BigInt(MAX_TARGET_PAY_TINYBARS)) {
+    return finish({
+      ...askedFields,
+      reached: true,
+      charged: true,
+      refused: true,
+      refuseReason: `The target asked for ${tinybarsToHbarString(asked)} HBAR, which is more than the 2 HBAR cap.`,
+      status: 402,
+    });
+  }
+
+  if (!hasMargin(options.ourPriceTinybars, asked)) {
+    return finish({
+      ...askedFields,
+      reached: true,
+      charged: true,
+      refused: true,
+      refuseReason: "Refused: the target price plus estimated fees leaves no margin.",
+      status: 402,
+    });
+  }
+
+  try {
+    const paymentPayload = await httpClient.createPaymentPayload(paymentRequired);
+    const paymentHeaders = httpClient.encodePaymentSignatureHeader(paymentPayload);
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...paymentHeaders },
+      body: JSON.stringify({ source: "moven" }),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to pay the target endpoint.";
+    return finish({
+      ...askedFields,
+      reached: true,
+      charged: true,
+      refused: true,
+      refuseReason: message,
+      error: message,
+    });
+  }
+
+  const body = await readBody(response);
+  let paymentTxId: string | undefined;
+  try {
+    const settlement = httpClient.getPaymentSettleResponse((name) => response.headers.get(name));
+    if (settlement && typeof settlement === "object" && "transaction" in settlement) {
+      paymentTxId = String((settlement as { transaction?: string }).transaction ?? "") || undefined;
+    }
+  } catch {
+    // Some endpoints may not return a settlement header.
+  }
+
+  if (!response.ok) {
+    return finish({
+      ...askedFields,
+      reached: true,
+      charged: true,
+      refused: true,
+      refuseReason: `The target returned HTTP ${response.status} after payment.`,
+      status: response.status,
+      paidTinybars: asked.toString(),
+      paidHbar: tinybarsToHbarString(asked),
+      paymentTxId,
+      paymentHashscan: paymentTxId ? hashscanTransactionUrl(paymentTxId) : undefined,
+      body,
+    });
+  }
+
+  return finish({
+    ...askedFields,
+    reached: true,
+    charged: true,
+    refused: false,
+    status: response.status,
+    paidTinybars: asked.toString(),
+    paidHbar: tinybarsToHbarString(asked),
+    paymentTxId,
+    paymentHashscan: paymentTxId ? hashscanTransactionUrl(paymentTxId) : undefined,
+    body,
+  });
+}
+
+async function readBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
